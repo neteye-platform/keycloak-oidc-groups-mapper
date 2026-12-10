@@ -101,10 +101,8 @@ public class KeycloakAdminApi {
         String location =
                 response.headers()
                         .firstValue("Location")
-                        .orElseThrow(
-                                () ->
-                                        new IOException(
-                                                "POST " + path + " returned no Location header"));
+                        .orElseThrow(() ->
+                                new IOException("POST " + path + " returned no Location header"));
         return location.substring(location.lastIndexOf('/') + 1);
     }
 
