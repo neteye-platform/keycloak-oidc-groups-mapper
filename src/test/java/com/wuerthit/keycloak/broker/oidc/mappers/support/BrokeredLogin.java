@@ -92,11 +92,9 @@ public class BrokeredLogin {
             String location =
                     response.headers()
                             .firstValue("Location")
-                            .orElseThrow(
-                                    () ->
-                                            new AssertionError(
-                                                    "Redirect without a Location header at "
-                                                            + current));
+                            .orElseThrow(() ->
+                                    new AssertionError(
+                                            "Redirect without a Location header at " + current));
 
             if (location.startsWith(REDIRECT_URI)) {
                 if (location.contains("error=")) {
@@ -126,27 +124,26 @@ public class BrokeredLogin {
 
         @Override
         public void put(URI uri, Map<String, List<String>> responseHeaders) {
-            responseHeaders.forEach(
-                    (header, values) -> {
-                        if (header == null || !header.equalsIgnoreCase("Set-Cookie")) {
-                            return;
-                        }
-                        for (String value : values) {
-                            String pair = value.split(";", 2)[0];
-                            int split = pair.indexOf('=');
-                            if (split < 0) {
-                                continue;
-                            }
-                            String name = pair.substring(0, split).trim();
-                            String content = pair.substring(split + 1).trim();
-                            // Keycloak clears a cookie by sending it back empty.
-                            if (content.isEmpty()) {
-                                cookies.remove(name);
-                            } else {
-                                cookies.put(name, content);
-                            }
-                        }
-                    });
+            responseHeaders.forEach((header, values) -> {
+                if (header == null || !header.equalsIgnoreCase("Set-Cookie")) {
+                    return;
+                }
+                for (String value : values) {
+                    String pair = value.split(";", 2)[0];
+                    int split = pair.indexOf('=');
+                    if (split < 0) {
+                        continue;
+                    }
+                    String name = pair.substring(0, split).trim();
+                    String content = pair.substring(split + 1).trim();
+                    // Keycloak clears a cookie by sending it back empty.
+                    if (content.isEmpty()) {
+                        cookies.remove(name);
+                    } else {
+                        cookies.put(name, content);
+                    }
+                }
+            });
         }
 
         @Override
