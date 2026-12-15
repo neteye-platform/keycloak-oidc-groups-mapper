@@ -20,10 +20,9 @@ public class GroupOIDCMapperConstant {
     public static final String CLAIM_GROUP_PREFIX_PROPERTY = "claim_group_prefix";
 
     /**
-     * Attribute recording, on an organization group, the ids of the mappers that manage it. A
-     * mapper only joins groups that carry a marker, so it cannot put users into groups that an
-     * administrator created. It only removes a user from groups that carry its own id, so
-     * memberships in other groups survive a login.
+     * Attribute recording, on an organization group, the ids of the mappers that joined users to
+     * it. A mapper only removes a user from groups that carry its own id, so memberships in other
+     * groups survive a login.
      */
     public static final String MANAGED_BY_MAPPER_ATTRIBUTE = "oidc-group-mapper.managed-by";
 }

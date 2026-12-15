@@ -25,11 +25,9 @@ import org.keycloak.organization.OrganizationProvider;
  * their names: with the prefix {@code acme}, {@code acme/admins} becomes the organization group
  * {@code admins}.
  *
- * <p>The organization's top level is shared with the groups that administrators create, so the
- * mapper only uses groups that carry its marker attribute. It sets the marker when it creates a
- * group. An existing group without the marker is skipped with a warning, so the identity provider
- * cannot put users into it. A later login only removes the user from groups that carry the marker
- * of this mapper.
+ * <p>A claimed group that already exists at the top level of the organization is used as it is, so
+ * administrators can create standard groups in every organization. The groups the mapper joins are
+ * marked with its id, and a later login only removes the user from groups carrying that mark.
  */
 class OrganizationGroupSync {
 
@@ -129,8 +127,7 @@ class OrganizationGroupSync {
     }
 
     /**
-     * Joins the organization groups for the claimed values, creating the missing ones. A group that
-     * exists but carries no marker was created by someone else, and is skipped.
+     * Joins the organization groups for the claimed values, creating the missing ones.
      *
      * @return the groups the user is meant to be in after this login
      */
@@ -155,21 +152,6 @@ class OrganizationGroupSync {
             GroupModel group = existing.get(name);
             if (group == null) {
                 group = provider.createGroup(organization, name, null);
-            } else if (!isMarkedByAnyMapper(group)) {
-                MapperWarnings.warnOnce(
-                        realm,
-                        mapperModel,
-                        "group '"
-                                + name
-                                + "' of organization '"
-                                + organization.getAlias()
-                                + "' was not created by an OIDC group mapper, so it is skipped."
-                                + " To let the mapper use it, add the attribute '"
-                                + GroupOIDCMapperConstant.MANAGED_BY_MAPPER_ATTRIBUTE
-                                + "' with the mapper id '"
-                                + mapperModel.getId()
-                                + "' to the group.");
-                continue;
             }
             if (!GroupOIDCMapper.mayJoin(session, realm, group, mapperModel)) {
                 continue;
@@ -197,15 +179,6 @@ class OrganizationGroupSync {
         for (GroupModel group : stale) {
             user.leaveGroup(group);
         }
-    }
-
-    /**
-     * Whether any OIDC group mapper created or adopted the group. Two identity providers linked to
-     * the same organization may share its groups.
-     */
-    private static boolean isMarkedByAnyMapper(GroupModel group) {
-        return group.getAttributeStream(GroupOIDCMapperConstant.MANAGED_BY_MAPPER_ATTRIBUTE)
-                .anyMatch(id -> !isBlank(id));
     }
 
     private boolean isManaged(GroupModel group) {

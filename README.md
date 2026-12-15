@@ -36,17 +36,16 @@ Rules:
   unlinked organization is logged as a warning; a user who is not a member is
   logged at DEBUG level. Keycloak adds the membership at the first login when
   the link has automatic membership turned on.
-- The mapper only uses organization groups that it created. It marks them with
-  its id in the `oidc-group-mapper.managed-by` group attribute. If a group with
-  the same name already exists without this attribute, the mapper skips it and
-  logs a warning, so the identity provider cannot put users into groups that an
-  administrator created. To let the mapper use such a group, add the attribute
-  with the mapper id to it.
-- On later logins the mapper removes the user from the groups with its mark
-  that the token no longer claims. This also removes memberships an
-  administrator added by hand to those groups, as for the groups under the base
-  path in the realm. Memberships in all other groups stay. Removal needs sync
-  mode `FORCE`, as for the realm.
+- If a top-level group with the claimed name already exists in the
+  organization, the mapper uses it. So you can create standard groups, such as
+  `admin` or `viewer`, in every organization. The identity provider can put
+  users into any top-level group of the organization that the token names.
+- The mapper marks the groups it joins with its id, in the
+  `oidc-group-mapper.managed-by` group attribute. On later logins it removes the
+  user from the groups with its mark that the token no longer claims. This also
+  removes memberships an administrator added by hand to those groups, as for
+  the groups under the base path in the realm. Memberships in all other groups
+  stay. Removal needs sync mode `FORCE`, as for the realm.
 - A group that grants admin roles is joined only when the identity provider
   allows admin role mapping, as for Keycloak's own group mappers.
 - Two first logins at the same moment that claim the same new group can race:

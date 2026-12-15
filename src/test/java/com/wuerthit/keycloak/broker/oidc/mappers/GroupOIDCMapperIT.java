@@ -311,7 +311,8 @@ class GroupOIDCMapperIT {
      * organizations, with one mapper per organization. The claim group prefix sends each value to
      * its own organization, and each mapper only re-syncs the groups it marked: a group with the
      * same name in the other organization, and a group an administrator assigned, survive. A group
-     * an administrator created is never joined from the claim.
+     * an administrator created in advance is joined from the claim, and left once it is no longer
+     * claimed.
      */
     @Test
     @DisplayName("Mappers for several organizations each take the claim values under their prefix")
@@ -349,11 +350,12 @@ class GroupOIDCMapperIT {
 
         whenUserLogsIn();
 
-        assertIterableEquals(List.of("admins"), userOrganizationGroupNames(acmeId));
+        assertIterableEquals(List.of("admins", "billing"), userOrganizationGroupNames(acmeId));
         assertIterableEquals(List.of("admins", "eu-devs"), userOrganizationGroupNames(betaId));
         assertEquals(List.of(), userGroupPaths());
 
-        // A membership no mapper manages, plus a change upstream: the user leaves admins in acme.
+        // A membership no mapper manages, plus a change upstream: the user leaves admins and
+        // billing in acme.
         admin.joinOrganizationGroup(realm, acmeId, USERNAME, "manually-assigned");
         idp.registerClient(realm, USERNAME, List.of("acme/devs", "beta/admins", "beta/eu/devs"));
 
