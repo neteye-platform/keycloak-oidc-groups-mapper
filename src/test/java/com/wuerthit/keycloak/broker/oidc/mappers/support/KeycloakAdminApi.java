@@ -372,22 +372,34 @@ public class KeycloakAdminApi {
     public List<String> findMapperPropertyOptions(
             String realm, String idpAlias, String mapperType, String property)
             throws IOException, InterruptedException {
-        JsonNode types =
-                get(
-                        "/admin/realms/"
-                                + realm
-                                + "/identity-provider/instances/"
-                                + idpAlias
-                                + "/mapper-types");
-
         List<String> options = new ArrayList<>();
-        for (JsonNode candidate : types.get(mapperType).get("properties")) {
+        for (JsonNode candidate : mapperTypeProperties(realm, idpAlias, mapperType)) {
             if (property.equals(candidate.get("name").asText())) {
                 candidate.path("options").forEach(option -> options.add(option.asText()));
                 return options;
             }
         }
         throw new IOException("Mapper type " + mapperType + " has no property " + property);
+    }
+
+    /** The names of the fields the admin console shows for a mapper type, in order. */
+    public List<String> findMapperPropertyNames(String realm, String idpAlias, String mapperType)
+            throws IOException, InterruptedException {
+        List<String> names = new ArrayList<>();
+        mapperTypeProperties(realm, idpAlias, mapperType)
+                .forEach(property -> names.add(property.get("name").asText()));
+        return names;
+    }
+
+    private JsonNode mapperTypeProperties(String realm, String idpAlias, String mapperType)
+            throws IOException, InterruptedException {
+        return get("/admin/realms/"
+                        + realm
+                        + "/identity-provider/instances/"
+                        + idpAlias
+                        + "/mapper-types")
+                .get(mapperType)
+                .get("properties");
     }
 
     /** Puts the user in a group by path, used to set up state a login should not touch. */

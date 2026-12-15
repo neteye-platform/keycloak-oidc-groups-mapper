@@ -53,14 +53,14 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
         OVERRIDE_GROUP_PATH_PROPERTY.setType(ProviderConfigProperty.STRING_TYPE);
         OVERRIDE_GROUP_PATH_PROPERTY.setRequired(false);
         OVERRIDE_GROUP_PATH_PROPERTY.setHelpText(
-                "Override group prefix path for the imported groups. If not specified, the IdP alias will be used. Note that already imported groups will not be removed if this parameter is changed. Used only when Destination organization is None.");
+                "Override group prefix path for the imported groups. If not specified, the IdP alias will be used. Note that already imported groups will not be removed if this parameter is changed. Used only when no destination organization is selected.");
 
         CLAIM_GROUP_PREFIX_PROPERTY.setName(GroupOIDCMapperConstant.CLAIM_GROUP_PREFIX_PROPERTY);
         CLAIM_GROUP_PREFIX_PROPERTY.setLabel("Claim group prefix");
         CLAIM_GROUP_PREFIX_PROPERTY.setType(ProviderConfigProperty.STRING_TYPE);
         CLAIM_GROUP_PREFIX_PROPERTY.setRequired(false);
         CLAIM_GROUP_PREFIX_PROPERTY.setHelpText(
-                "The parent group in the claim that selects the destination organization. Only claim values under it are used, and it is removed from the group name: for example, 'acme' turns 'acme/admins' into the group 'admins'. If empty, the alias of the destination organization is used. Used only when Destination organization is selected.");
+                "The parent group in the claim that selects the destination organization. Only claim values under it are used, and it is removed from the group name: for example, 'acme' turns '/acme/admins' into the group 'admins'. If empty, the alias of the destination organization is used. Used only when Destination organization is selected.");
     }
 
     /**
@@ -90,28 +90,40 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
      *
      * <p>The admin console reads the mapper form from the realm-scoped {@code mapper-types}
      * endpoint of the identity provider, which calls this method on each request with the edited
-     * realm in the session context. Any other caller, with no realm at hand, gets the dropdown with
-     * the empty entry only.
+     * realm in the session context. Any other caller, with no realm at hand, gets the realm fields
+     * only.
      */
     @Override
     public List<ProviderConfigProperty> getConfigProperties() {
+        return configProperties(organizationAliases(KeycloakSessionUtil.getKeycloakSession()));
+    }
+
+    /**
+     * The form fields for a realm with these organizations. Without organizations, the organization
+     * fields would offer nothing to choose, so the form shows the realm fields only.
+     */
+    static List<ProviderConfigProperty> configProperties(List<String> organizationAliases) {
+        // An organization whose alias is "-" cannot be told apart from the realm entry.
+        List<String> selectable =
+                organizationAliases.stream()
+                        .filter(alias -> !GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias))
+                        .collect(Collectors.toList());
+        if (selectable.isEmpty()) {
+            return List.of(CLAIM_PROPERTY, OVERRIDE_GROUP_PATH_PROPERTY);
+        }
         return List.of(
                 CLAIM_PROPERTY,
                 OVERRIDE_GROUP_PATH_PROPERTY,
-                destinationOrganizationProperty(
-                        organizationAliases(KeycloakSessionUtil.getKeycloakSession())),
+                destinationOrganizationProperty(selectable),
                 CLAIM_GROUP_PREFIX_PROPERTY);
     }
 
     static ProviderConfigProperty destinationOrganizationProperty(List<String> aliases) {
-        // The "None" entry comes first: the admin console preselects the first option when there
-        // is no default, and "None" keeps the groups in the realm. An organization whose alias is
-        // "None" cannot be told apart from it, so it is not offered.
+        // The "-" entry comes first: the admin console preselects the first option when there is
+        // no default, and "-" keeps the groups in the realm.
         List<String> options = new ArrayList<>();
         options.add(GroupOIDCMapperConstant.NO_ORGANIZATION);
-        aliases.stream()
-                .filter(alias -> !GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias))
-                .forEach(options::add);
+        options.addAll(aliases);
 
         ProviderConfigProperty property = new ProviderConfigProperty();
         property.setName(GroupOIDCMapperConstant.DESTINATION_ORGANIZATION_PROPERTY);
@@ -121,7 +133,7 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
         property.setDefaultValue(GroupOIDCMapperConstant.NO_ORGANIZATION);
         property.setRequired(false);
         property.setHelpText(
-                "Where the groups are created. With None, they are created in the realm, under the override base groups path. If you select an organization, only claim values under the claim group prefix are used. The prefix is removed from the name, and the groups are created at the top level of this organization. The identity provider must be linked to the organization. A user who is not a member yet is added to it, with the membership type of the link. Reload the page to see new organizations.");
+                "Where the groups are created. If you select '-', they are created in the realm, under the override base groups path. If you select an organization, only claim values under the claim group prefix are used. The prefix is removed from the name, and the groups are created at the top level of this organization. The identity provider must be linked to the organization. A user who is not a member yet is added to it, with the membership type of the link. Reload the page to see new organizations.");
         return property;
     }
 

@@ -17,7 +17,7 @@ public class GroupOIDCMapperConstant {
      * admin console shows list values as they are, so an empty value would show as a blank entry.
      * An empty or missing value, as saved by earlier versions, means the same.
      */
-    public static final String NO_ORGANIZATION = "None";
+    public static final String NO_ORGANIZATION = "-";
 
     /**
      * Parent group in the claim that selects the destination organization. Only the claim values

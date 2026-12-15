@@ -19,27 +19,30 @@ Each mapper can also send the groups to an
 [organization](https://www.keycloak.org/docs/latest/server_admin/)
 instead of the realm. Add one mapper per organization.
 
-The mapper form has these fields:
+The mapper form has these fields. Destination organization and Claim group
+prefix appear only when the realm has at least one organization; reload the
+form after you create the first one.
 
 - **Claim for group array**: the token claim that holds the groups.
 - **Override base groups path**: the parent path of the groups in the realm.
-  Empty means the IdP alias. Used only when Destination organization is None.
-- **Destination organization**: `None` keeps the groups in the realm. An empty
+  Empty means the IdP alias. Used only when no destination organization is
+  selected.
+- **Destination organization**: `-` keeps the groups in the realm. An empty
   value, as saved by earlier versions, means the same. An organization alias
   sends them to the top level of that organization. The dropdown lists the
   organizations of the realm; reload the page to see new ones. An organization
-  whose alias is `None` cannot be selected.
+  whose alias is `-` cannot be selected.
 - **Claim group prefix**: the parent group in the claim that selects the
-  organization. Only claim values under it are used, and it is removed from the
-  name. Empty means the organization alias. Used only when Destination
-  organization is selected.
+  organization, for example `acme` for `/acme/admins`. Only claim values under
+  it are used, and it is removed from the name. Empty means the organization
+  alias. Used only when Destination organization is selected.
 
 With the destination organization `acme` and an empty prefix:
 
 | Claim value | Organization group |
 | --- | --- |
-| `acme/admins` or `/acme/admins` | `admins` |
-| `acme/eu/admins` | `eu-admins` (a slash becomes `-`, as in the realm) |
+| `/acme/admins` or `acme/admins` | `admins` |
+| `/acme/eu/admins` | `eu-admins` (a slash becomes `-`, as in the realm) |
 | `acme2/admins`, `other`, `acme` | none: not under the prefix |
 
 Rules:

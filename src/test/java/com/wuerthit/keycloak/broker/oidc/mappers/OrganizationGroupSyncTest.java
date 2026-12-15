@@ -16,6 +16,7 @@ import org.keycloak.provider.ProviderConfigProperty;
  */
 class OrganizationGroupSyncTest {
 
+    private static final String GROUP_CLAIM = GroupOIDCMapperConstant.GROUP_CLAIM_NAME_PROPERTY;
     private static final String PREFIX = GroupOIDCMapperConstant.CLAIM_GROUP_PREFIX_PROPERTY;
     private static final String ORGANIZATION =
             GroupOIDCMapperConstant.DESTINATION_ORGANIZATION_PROPERTY;
@@ -76,8 +77,7 @@ class OrganizationGroupSyncTest {
         assertEquals(1, GroupOIDCMapper.ignoredSettings(Map.of(PREFIX, "acme")).size());
         assertEquals(
                 1,
-                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "None", PREFIX, "acme"))
-                        .size());
+                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "-", PREFIX, "acme")).size());
         assertEquals(
                 1,
                 GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "acme", OVERRIDE, "/parent"))
@@ -90,16 +90,28 @@ class OrganizationGroupSyncTest {
     }
 
     /**
-     * The admin console preselects the first option, so "None" must come first, and only once even
-     * when an organization has that alias.
+     * The admin console preselects the first option, so "-" must come first, and only once even
+     * when an organization has that alias. Without organizations, only the realm fields show.
      */
     @Test
-    void destinationOrganizationOffersNoneFirst() {
-        ProviderConfigProperty property =
-                GroupOIDCMapper.destinationOrganizationProperty(List.of("None", "acme", "beta"));
+    void organizationFieldsAppearOnlyWithOrganizationsAndOfferTheRealmFirst() {
+        List<ProviderConfigProperty> properties =
+                GroupOIDCMapper.configProperties(List.of("-", "acme", "beta"));
+        ProviderConfigProperty destination = properties.get(2);
 
-        assertEquals(ProviderConfigProperty.LIST_TYPE, property.getType());
-        assertEquals(List.of("None", "acme", "beta"), property.getOptions());
-        assertEquals("None", property.getDefaultValue());
+        assertEquals(List.of(GROUP_CLAIM, OVERRIDE, ORGANIZATION, PREFIX), names(properties));
+        assertEquals(ProviderConfigProperty.LIST_TYPE, destination.getType());
+        assertEquals(List.of("-", "acme", "beta"), destination.getOptions());
+        assertEquals("-", destination.getDefaultValue());
+
+        assertEquals(
+                List.of(GROUP_CLAIM, OVERRIDE), names(GroupOIDCMapper.configProperties(List.of())));
+        assertEquals(
+                List.of(GROUP_CLAIM, OVERRIDE),
+                names(GroupOIDCMapper.configProperties(List.of("-"))));
+    }
+
+    private static List<String> names(List<ProviderConfigProperty> properties) {
+        return properties.stream().map(ProviderConfigProperty::getName).toList();
     }
 }

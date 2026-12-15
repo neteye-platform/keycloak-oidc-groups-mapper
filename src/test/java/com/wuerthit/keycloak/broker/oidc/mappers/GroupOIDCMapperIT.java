@@ -261,7 +261,7 @@ class GroupOIDCMapperIT {
     }
 
     @Test
-    @DisplayName("A claim group prefix is ignored when no destination organization is selected")
+    @DisplayName("Without organizations, the form hides the organization fields and ignores them")
     void withoutAnOrganizationTheClaimGroupPrefixIsIgnored(TestInfo testInfo) throws Exception {
         realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
         idp.registerClient(realm, USERNAME, List.of("acme/admins"));
@@ -273,6 +273,10 @@ class GroupOIDCMapperIT {
                 "groups",
                 Map.of("override_group_path", "/parent-group", "claim_group_prefix", "acme"));
         admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
+
+        assertIterableEquals(
+                List.of("group_claim", "override_group_path"),
+                admin.findMapperPropertyNames(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
 
         whenUserLogsIn();
 
@@ -286,7 +290,7 @@ class GroupOIDCMapperIT {
         admin.createOrganization(realm, "acme");
 
         assertIterableEquals(
-                List.of("None", "acme", "beta"),
+                List.of("-", "acme", "beta"),
                 admin.findMapperPropertyOptions(
                         realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID, "organization"));
     }
