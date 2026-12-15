@@ -14,12 +14,19 @@ Each mapper can also send the groups to an
 [organization](https://www.keycloak.org/docs/latest/server_admin/)
 instead of the realm. Add one mapper per organization.
 
-| Field | What it does |
-| --- | --- |
-| Claim for group array | The token claim that holds the groups. |
-| Override base groups path | Parent path of the groups in the realm. Empty means the IdP alias. Used only when Destination organization is empty. |
-| Destination organization | Empty keeps the groups in the realm. An organization alias sends them to the top level of that organization. The dropdown lists the organizations of the realm; reload the page to see new ones. |
-| Claim group prefix | Parent group in the claim that selects the organization. Only claim values under it are used, and it is removed from the name. Empty means the organization alias. Used only when Destination organization is selected. |
+The mapper form has these fields:
+
+- **Claim for group array**: the token claim that holds the groups.
+- **Override base groups path**: the parent path of the groups in the realm.
+  Empty means the IdP alias. Used only when Destination organization is empty.
+- **Destination organization**: empty keeps the groups in the realm. An
+  organization alias sends them to the top level of that organization. The
+  dropdown lists the organizations of the realm; reload the page to see new
+  ones.
+- **Claim group prefix**: the parent group in the claim that selects the
+  organization. Only claim values under it are used, and it is removed from the
+  name. Empty means the organization alias. Used only when Destination
+  organization is selected.
 
 With the destination organization `acme` and an empty prefix:
 
