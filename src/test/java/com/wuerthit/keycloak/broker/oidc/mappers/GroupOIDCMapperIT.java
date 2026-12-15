@@ -208,13 +208,14 @@ class GroupOIDCMapperIT {
     }
 
     @Test
-    @DisplayName("A slash inside a claimed group name is flattened, not read as nesting")
+    @DisplayName("A slash inside a claimed group name is flattened, and a leading one is dropped")
     void aSlashInTheGroupNameIsFlattened(TestInfo testInfo) throws Exception {
-        givenRealm(testInfo, List.of("team/sub"), "/parent-group");
+        givenRealm(testInfo, List.of("team/sub", "/acme/admins"), "/parent-group");
 
         whenUserLogsIn();
 
-        assertIterableEquals(List.of("/parent-group/team-sub"), userGroupPaths());
+        assertIterableEquals(
+                List.of("/parent-group/acme-admins", "/parent-group/team-sub"), userGroupPaths());
     }
 
     @Test
@@ -285,21 +286,19 @@ class GroupOIDCMapperIT {
         admin.createOrganization(realm, "acme");
 
         assertIterableEquals(
-                List.of("", "acme", "beta"),
+                List.of("None", "acme", "beta"),
                 admin.findMapperPropertyOptions(
                         realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID, "organization"));
     }
 
     @Test
-    @DisplayName("A user who is not a member of the organization gets its groups once they join")
-    void aNonMemberGetsTheOrganizationGroupsOnceTheyJoin(TestInfo testInfo) throws Exception {
+    @DisplayName("A user whom Keycloak did not add to the organization is added by the mapper")
+    void aNonMemberIsAddedToTheOrganization(TestInfo testInfo) throws Exception {
+        // With automatic membership off, Keycloak's first broker login does not add the user, as
+        // also happens when the organization domains do not match the user's email.
         String organizationId =
                 givenOrganizationRealm(testInfo, List.of("acme/admins"), "acme", null);
         admin.setAutoMembership(realm, organizationId, IDP_ALIAS, false);
-
-        whenUserLogsIn();
-        admin.addOrganizationMember(realm, organizationId, USERNAME);
-        assertEquals(List.of(), userOrganizationGroupNames(organizationId));
 
         whenUserLogsIn();
 

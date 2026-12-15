@@ -6,6 +6,11 @@ from different providers cannot collide: two providers both emitting `admins`
 become `/provider-a/admins` and `/provider-b/admins` instead of one shared
 group.
 
+Each claim value becomes one group name. Leading and trailing slashes are
+dropped, and any other slash becomes `-`: `/acme/admins` becomes
+`acme-admins`. Versions up to 1.3.7 turned the leading slash into `-` too
+(`-acme-admins`).
+
 Packaged as a jar that you drop into Keycloak's `providers` directory.
 
 ## Mapping groups into an organization
@@ -18,11 +23,12 @@ The mapper form has these fields:
 
 - **Claim for group array**: the token claim that holds the groups.
 - **Override base groups path**: the parent path of the groups in the realm.
-  Empty means the IdP alias. Used only when Destination organization is empty.
-- **Destination organization**: empty keeps the groups in the realm. An
-  organization alias sends them to the top level of that organization. The
-  dropdown lists the organizations of the realm; reload the page to see new
-  ones.
+  Empty means the IdP alias. Used only when Destination organization is None.
+- **Destination organization**: `None` keeps the groups in the realm. An empty
+  value, as saved by earlier versions, means the same. An organization alias
+  sends them to the top level of that organization. The dropdown lists the
+  organizations of the realm; reload the page to see new ones. An organization
+  whose alias is `None` cannot be selected.
 - **Claim group prefix**: the parent group in the claim that selects the
   organization. Only claim values under it are used, and it is removed from the
   name. Empty means the organization alias. Used only when Destination
@@ -38,11 +44,15 @@ With the destination organization `acme` and an empty prefix:
 
 Rules:
 
-- The identity provider must be linked to the organization, and the user must
-  be a member of it. Otherwise the mapper skips the groups. A missing or
-  unlinked organization is logged as a warning; a user who is not a member is
-  logged at DEBUG level. Keycloak adds the membership at the first login when
-  the link has automatic membership turned on.
+- The identity provider must be linked to the organization. Otherwise the
+  mapper skips the groups and logs a warning.
+- If the token claims at least one value under the prefix and the user is not
+  a member of the organization, the mapper adds the user. It uses the
+  membership type of the link (managed or unmanaged). It does not check the
+  automatic membership setting of the link or the organization domains: the
+  claim decides. Keycloak's own first broker login step skips users whose
+  email domain does not match the organization domains, so without this the
+  groups would not be created. The mapper never removes a membership.
 - If a top-level group with the claimed name already exists in the
   organization, the mapper uses it. So you can create standard groups, such as
   `admin` or `viewer`, in every organization. The identity provider can put

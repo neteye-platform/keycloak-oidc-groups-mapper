@@ -317,14 +317,6 @@ public class KeycloakAdminApi {
         }
     }
 
-    /** Makes the user a member of the organization. */
-    public void addOrganizationMember(String realm, String organizationId, String username)
-            throws IOException, InterruptedException {
-        post(
-                "/admin/realms/" + realm + "/organizations/" + organizationId + "/members",
-                findUserId(realm, username));
-    }
-
     /** The names of the organization groups the user belongs to. */
     public List<String> findOrganizationGroupNames(
             String realm, String organizationId, String username)

@@ -53,7 +53,7 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
         OVERRIDE_GROUP_PATH_PROPERTY.setType(ProviderConfigProperty.STRING_TYPE);
         OVERRIDE_GROUP_PATH_PROPERTY.setRequired(false);
         OVERRIDE_GROUP_PATH_PROPERTY.setHelpText(
-                "Override group prefix path for the imported groups. If not specified, the IdP alias will be used. Note that already imported groups will not be removed if this parameter is changed. Used only when Destination organization is empty.");
+                "Override group prefix path for the imported groups. If not specified, the IdP alias will be used. Note that already imported groups will not be removed if this parameter is changed. Used only when Destination organization is None.");
 
         CLAIM_GROUP_PREFIX_PROPERTY.setName(GroupOIDCMapperConstant.CLAIM_GROUP_PREFIX_PROPERTY);
         CLAIM_GROUP_PREFIX_PROPERTY.setLabel("Claim group prefix");
@@ -104,21 +104,24 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
     }
 
     static ProviderConfigProperty destinationOrganizationProperty(List<String> aliases) {
-        // The empty entry comes first: the admin console preselects the first option when there
-        // is no default, and the empty one keeps the groups in the realm.
+        // The "None" entry comes first: the admin console preselects the first option when there
+        // is no default, and "None" keeps the groups in the realm. An organization whose alias is
+        // "None" cannot be told apart from it, so it is not offered.
         List<String> options = new ArrayList<>();
-        options.add("");
-        options.addAll(aliases);
+        options.add(GroupOIDCMapperConstant.NO_ORGANIZATION);
+        aliases.stream()
+                .filter(alias -> !GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias))
+                .forEach(options::add);
 
         ProviderConfigProperty property = new ProviderConfigProperty();
         property.setName(GroupOIDCMapperConstant.DESTINATION_ORGANIZATION_PROPERTY);
         property.setLabel("Destination organization");
         property.setType(ProviderConfigProperty.LIST_TYPE);
         property.setOptions(options);
-        property.setDefaultValue("");
+        property.setDefaultValue(GroupOIDCMapperConstant.NO_ORGANIZATION);
         property.setRequired(false);
         property.setHelpText(
-                "Where the groups are created. If empty, they are created in the realm, under the override base groups path. If you select an organization, only claim values under the claim group prefix are used. The prefix is removed from the name, and the groups are created at the top level of this organization. The identity provider must be linked to the organization, and the user must be a member of it. Reload the page to see new organizations.");
+                "Where the groups are created. With None, they are created in the realm, under the override base groups path. If you select an organization, only claim values under the claim group prefix are used. The prefix is removed from the name, and the groups are created at the top level of this organization. The identity provider must be linked to the organization. A user who is not a member yet is added to it, with the membership type of the link. Reload the page to see new organizations.");
         return property;
     }
 
@@ -262,7 +265,7 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
             boolean removeUnclaimed) {
         OrganizationGroupSync sync =
                 OrganizationGroupSync.forMapper(
-                        session, realm, mapperModel, context.getIdpConfig(), user);
+                        session, realm, mapperModel, context.getIdpConfig());
         if (sync == null) {
             return;
         }

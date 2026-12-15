@@ -76,6 +76,10 @@ class OrganizationGroupSyncTest {
         assertEquals(1, GroupOIDCMapper.ignoredSettings(Map.of(PREFIX, "acme")).size());
         assertEquals(
                 1,
+                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "None", PREFIX, "acme"))
+                        .size());
+        assertEquals(
+                1,
                 GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "acme", OVERRIDE, "/parent"))
                         .size());
 
@@ -85,14 +89,17 @@ class OrganizationGroupSyncTest {
                 GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "acme", PREFIX, "acme")));
     }
 
-    /** The admin console preselects the first option, so the empty one must come first. */
+    /**
+     * The admin console preselects the first option, so "None" must come first, and only once even
+     * when an organization has that alias.
+     */
     @Test
-    void destinationOrganizationOffersTheEmptyEntryFirst() {
+    void destinationOrganizationOffersNoneFirst() {
         ProviderConfigProperty property =
-                GroupOIDCMapper.destinationOrganizationProperty(List.of("acme", "beta"));
+                GroupOIDCMapper.destinationOrganizationProperty(List.of("None", "acme", "beta"));
 
         assertEquals(ProviderConfigProperty.LIST_TYPE, property.getType());
-        assertEquals(List.of("", "acme", "beta"), property.getOptions());
-        assertEquals("", property.getDefaultValue());
+        assertEquals(List.of("None", "acme", "beta"), property.getOptions());
+        assertEquals("None", property.getDefaultValue());
     }
 }

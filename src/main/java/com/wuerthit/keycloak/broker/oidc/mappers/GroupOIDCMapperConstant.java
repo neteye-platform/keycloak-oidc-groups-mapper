@@ -13,6 +13,13 @@ public class GroupOIDCMapperConstant {
     public static final String DESTINATION_ORGANIZATION_PROPERTY = "organization";
 
     /**
+     * The value of the destination organization dropdown that keeps the groups in the realm. The
+     * admin console shows list values as they are, so an empty value would show as a blank entry.
+     * An empty or missing value, as saved by earlier versions, means the same.
+     */
+    public static final String NO_ORGANIZATION = "None";
+
+    /**
      * Parent group in the claim that selects the destination organization. Only the claim values
      * below it are mapped, and it is stripped from their names. Empty means the alias of the
      * destination organization.

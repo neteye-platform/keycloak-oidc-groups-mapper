@@ -58,6 +58,10 @@ public class GroupOIDCMapperUtil {
 
         for (String groupName : oidcGroupsNames) {
             String safeGroupName = sanitizeGroupName(groupName);
+            if (safeGroupName.isBlank()) {
+                // A value such as "/" names no group; it must not resolve to the parent group.
+                continue;
+            }
             res.add(
                     getOrRecursevlyCreateGroupByPath(
                             session,
@@ -92,10 +96,19 @@ public class GroupOIDCMapperUtil {
 
     /**
      * A group name coming from the token is a single path segment, so any slash it contains would
-     * otherwise be read as a nesting level.
+     * otherwise be read as a nesting level. Leading and trailing slashes only mark the value as a
+     * path, as in {@code /acme/admins}, so they are dropped rather than turned into dashes.
      */
     static String sanitizeGroupName(String groupName) {
-        return groupName.replace('/', '-');
+        int start = 0;
+        int end = groupName.length();
+        while (start < end && groupName.charAt(start) == '/') {
+            start++;
+        }
+        while (end > start && groupName.charAt(end - 1) == '/') {
+            end--;
+        }
+        return groupName.substring(start, end).replace('/', '-');
     }
 
     static String normalizeGroupPath(String groupPath) {

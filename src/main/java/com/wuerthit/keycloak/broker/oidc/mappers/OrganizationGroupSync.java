@@ -12,10 +12,13 @@ import org.keycloak.models.GroupModel;
 import org.keycloak.models.IdentityProviderMapperModel;
 import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.ModelException;
+import org.keycloak.models.OrganizationIdentityProviderLinkModel;
 import org.keycloak.models.OrganizationModel;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.organization.OrganizationProvider;
+import org.keycloak.representations.idm.MembershipType;
 
 /**
  * Maps the claimed groups into the top level of an organization, for a mapper whose destination
@@ -37,6 +40,7 @@ class OrganizationGroupSync {
     private final RealmModel realm;
     private final OrganizationProvider provider;
     private final OrganizationModel organization;
+    private final IdentityProviderModel idp;
     private final IdentityProviderMapperModel mapperModel;
 
     private OrganizationGroupSync(
@@ -44,11 +48,13 @@ class OrganizationGroupSync {
             RealmModel realm,
             OrganizationProvider provider,
             OrganizationModel organization,
+            IdentityProviderModel idp,
             IdentityProviderMapperModel mapperModel) {
         this.session = session;
         this.realm = realm;
         this.provider = provider;
         this.organization = organization;
+        this.idp = idp;
         this.mapperModel = mapperModel;
     }
 
@@ -57,9 +63,19 @@ class OrganizationGroupSync {
         return !isBlank(destinationAlias(mapperModel.getConfig()));
     }
 
+    /**
+     * The alias of the destination organization, or {@code null} when the groups stay in the realm:
+     * the value is missing, empty, or {@link GroupOIDCMapperConstant#NO_ORGANIZATION}.
+     */
     static String destinationAlias(Map<String, String> config) {
         String alias = config == null ? null : config.get(destinationKey());
-        return alias == null ? null : alias.trim();
+        if (alias == null) {
+            return null;
+        }
+        alias = alias.trim();
+        return alias.isEmpty() || GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias)
+                ? null
+                : alias;
     }
 
     private static String destinationKey() {
@@ -74,8 +90,7 @@ class OrganizationGroupSync {
             KeycloakSession session,
             RealmModel realm,
             IdentityProviderMapperModel mapperModel,
-            IdentityProviderModel idp,
-            UserModel user) {
+            IdentityProviderModel idp) {
         String alias = destinationAlias(mapperModel.getConfig());
         String problem = organizationProblem(session, alias, idp);
         if (problem != null) {
@@ -85,15 +100,7 @@ class OrganizationGroupSync {
 
         OrganizationProvider provider = session.getProvider(OrganizationProvider.class);
         OrganizationModel organization = provider.getByAlias(alias);
-        if (!organization.isMember(user)) {
-            // Expected when the link does not add members automatically, so not a warning.
-            LOG.debugf(
-                    "Mapper '%s' skipped: user '%s' is not a member of organization '%s'.",
-                    mapperModel.getName(), user.getUsername(), alias);
-            return null;
-        }
-
-        return new OrganizationGroupSync(session, realm, provider, organization, mapperModel);
+        return new OrganizationGroupSync(session, realm, provider, organization, idp, mapperModel);
     }
 
     /**
@@ -127,7 +134,9 @@ class OrganizationGroupSync {
     }
 
     /**
-     * Joins the organization groups for the claimed values, creating the missing ones.
+     * Joins the organization groups for the claimed values, creating the missing ones. A user who
+     * is not a member of the organization yet is added to it first, but only when the token claims
+     * at least one value under the prefix.
      *
      * @return the groups the user is meant to be in after this login
      */
@@ -135,6 +144,9 @@ class OrganizationGroupSync {
         String prefix = claimGroupPrefix(mapperModel.getConfig(), organization.getAlias());
         List<String> names = groupNames(claimedValues, prefix);
         if (names.isEmpty()) {
+            return List.of();
+        }
+        if (!organization.isMember(user) && !addMember(user)) {
             return List.of();
         }
 
@@ -161,6 +173,39 @@ class OrganizationGroupSync {
             groups.add(group);
         }
         return groups;
+    }
+
+    /**
+     * Adds the user to the organization with the membership type of the link to the identity
+     * provider, as Keycloak's own first broker login step does. Unlike that step, it does not check
+     * the automatic membership setting or the organization domains: the claim decides.
+     */
+    private boolean addMember(UserModel user) {
+        OrganizationIdentityProviderLinkModel link =
+                provider.getIdentityProviderLink(organization, idp);
+        boolean managed = link != null && link.getMembershipType() == MembershipType.MANAGED;
+        try {
+            boolean added =
+                    managed
+                            ? provider.addManagedMember(organization, user)
+                            : provider.addMember(organization, user);
+            LOG.debugf(
+                    "Mapper '%s' added user '%s' to organization '%s' (%s).",
+                    mapperModel.getName(),
+                    user.getUsername(),
+                    organization.getAlias(),
+                    managed ? "managed" : "unmanaged");
+            return added || organization.isMember(user);
+        } catch (ModelException e) {
+            MapperWarnings.warnOnce(
+                    realm,
+                    mapperModel,
+                    "could not add users to organization '"
+                            + organization.getAlias()
+                            + "': "
+                            + e.getMessage());
+            return false;
+        }
     }
 
     /**
