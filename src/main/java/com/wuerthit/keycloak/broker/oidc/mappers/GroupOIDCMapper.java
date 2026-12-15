@@ -108,14 +108,14 @@ public class GroupOIDCMapper extends AbstractClaimMapper {
                 organizationAliases.stream()
                         .filter(alias -> !GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias))
                         .collect(Collectors.toList());
-        if (selectable.isEmpty()) {
-            return List.of(CLAIM_PROPERTY, OVERRIDE_GROUP_PATH_PROPERTY);
+
+        List<ProviderConfigProperty> properties =
+                new ArrayList<>(List.of(CLAIM_PROPERTY, OVERRIDE_GROUP_PATH_PROPERTY));
+        if (!selectable.isEmpty()) {
+            properties.add(destinationOrganizationProperty(selectable));
+            properties.add(CLAIM_GROUP_PREFIX_PROPERTY);
         }
-        return List.of(
-                CLAIM_PROPERTY,
-                OVERRIDE_GROUP_PATH_PROPERTY,
-                destinationOrganizationProperty(selectable),
-                CLAIM_GROUP_PREFIX_PROPERTY);
+        return properties;
     }
 
     static ProviderConfigProperty destinationOrganizationProperty(List<String> aliases) {
