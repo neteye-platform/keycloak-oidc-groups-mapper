@@ -2,6 +2,7 @@ package com.wuerthit.keycloak.broker.oidc.mappers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 import org.keycloak.models.IdentityProviderMapperModel;
@@ -50,7 +51,7 @@ final class MapperConfigCheck {
                             .collect(Collectors.toList());
 
             for (IdentityProviderMapperModel mapper : mappers) {
-                for (String problem : problems(session, mapper)) {
+                for (String problem : problems(session, mapper, mappers)) {
                     MapperWarnings.warnOnce(realm, mapper, problem);
                 }
             }
@@ -60,7 +61,9 @@ final class MapperConfigCheck {
     }
 
     private static List<String> problems(
-            KeycloakSession session, IdentityProviderMapperModel mapper) {
+            KeycloakSession session,
+            IdentityProviderMapperModel mapper,
+            List<IdentityProviderMapperModel> mappers) {
         List<String> problems =
                 new ArrayList<>(GroupOIDCMapper.ignoredSettings(mapper.getConfig()));
 
@@ -68,14 +71,57 @@ final class MapperConfigCheck {
             IdentityProviderModel idp =
                     session.identityProviders().getByAlias(mapper.getIdentityProviderAlias());
             String problem =
-                    OrganizationGroupSync.organizationProblem(
-                            session,
-                            OrganizationGroupSync.destinationAlias(mapper.getConfig()),
-                            idp);
+                    OrganizationGroupSync.resolveDestination(
+                                    session,
+                                    OrganizationGroupSync.destinationAlias(mapper.getConfig()),
+                                    idp)
+                            .problem();
             if (problem != null) {
                 problems.add(problem);
             }
+
+            String shared = sharedDestination(mapper, mappers);
+            if (shared != null) {
+                problems.add(shared);
+            }
         }
         return problems;
+    }
+
+    /**
+     * Describes the other mappers on the same identity provider that target the same organization
+     * as {@code mapper}, or returns {@code null} when there are none. Each mapper removes the
+     * groups its own claim no longer lists, so two such mappers can undo each other, and the result
+     * depends on the order in which they run.
+     */
+    static String sharedDestination(
+            IdentityProviderMapperModel mapper, List<IdentityProviderMapperModel> mappers) {
+        String alias = OrganizationGroupSync.destinationAlias(mapper.getConfig());
+        if (alias == null) {
+            return null;
+        }
+
+        List<String> others =
+                mappers.stream()
+                        .filter(other -> !Objects.equals(other.getId(), mapper.getId()))
+                        .filter(other ->
+                                Objects.equals(
+                                        other.getIdentityProviderAlias(),
+                                        mapper.getIdentityProviderAlias()))
+                        .filter(other ->
+                                alias.equals(
+                                        OrganizationGroupSync.destinationAlias(other.getConfig())))
+                        .map(IdentityProviderMapperModel::getName)
+                        .sorted()
+                        .collect(Collectors.toList());
+        if (others.isEmpty()) {
+            return null;
+        }
+        return "mapper(s) '"
+                + String.join("', '", others)
+                + "' on the same identity provider also target organization '"
+                + alias
+                + "'. Only one mapper per identity provider and organization is supported: their"
+                + " group removals can undo each other.";
     }
 }

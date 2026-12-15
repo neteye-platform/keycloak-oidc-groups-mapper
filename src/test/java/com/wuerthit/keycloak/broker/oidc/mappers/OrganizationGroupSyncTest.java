@@ -8,6 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.keycloak.models.IdentityProviderMapperModel;
 import org.keycloak.provider.ProviderConfigProperty;
 
 /**
@@ -109,6 +110,34 @@ class OrganizationGroupSyncTest {
         assertEquals(
                 List.of(GROUP_CLAIM, OVERRIDE),
                 names(GroupOIDCMapper.configProperties(List.of("-"))));
+    }
+
+    /** Two mappers on one identity provider and organization can undo each other's removals. */
+    @Test
+    void sharedDestinationFlagsOnlyMappersOnTheSameProviderAndOrganization() {
+        IdentityProviderMapperModel a = mapper("a", "idp1", "acme");
+        IdentityProviderMapperModel c = mapper("c", "idp2", "acme");
+        IdentityProviderMapperModel d = mapper("d", "idp1", "beta");
+        IdentityProviderMapperModel e = mapper("e", "idp1", "-");
+        List<IdentityProviderMapperModel> all =
+                List.of(a, mapper("b", "idp1", "acme"), c, d, e, mapper("f", "idp1", "-"));
+
+        assertEquals(
+                "mapper(s) 'b' on the same identity provider also target organization 'acme'.",
+                MapperConfigCheck.sharedDestination(a, all).split(" Only")[0]);
+        assertNull(MapperConfigCheck.sharedDestination(c, all));
+        assertNull(MapperConfigCheck.sharedDestination(d, all));
+        assertNull(MapperConfigCheck.sharedDestination(e, all));
+    }
+
+    private static IdentityProviderMapperModel mapper(
+            String name, String idp, String organization) {
+        IdentityProviderMapperModel mapper = new IdentityProviderMapperModel();
+        mapper.setId(name + "-id");
+        mapper.setName(name);
+        mapper.setIdentityProviderAlias(idp);
+        mapper.setConfig(Map.of(ORGANIZATION, organization));
+        return mapper;
     }
 
     private static List<String> names(List<ProviderConfigProperty> properties) {

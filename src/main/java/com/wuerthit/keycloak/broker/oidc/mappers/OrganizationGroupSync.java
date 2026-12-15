@@ -91,46 +91,62 @@ class OrganizationGroupSync {
             RealmModel realm,
             IdentityProviderMapperModel mapperModel,
             IdentityProviderModel idp) {
-        String alias = destinationAlias(mapperModel.getConfig());
-        String problem = organizationProblem(session, alias, idp);
-        if (problem != null) {
-            MapperWarnings.warnOnce(realm, mapperModel, "skipped, because " + problem);
+        Destination destination =
+                resolveDestination(session, destinationAlias(mapperModel.getConfig()), idp);
+        if (destination.problem() != null) {
+            // The same text as the startup check, so the problem is logged only once.
+            MapperWarnings.warnOnce(realm, mapperModel, destination.problem());
             return null;
         }
-
-        OrganizationProvider provider = session.getProvider(OrganizationProvider.class);
-        OrganizationModel organization = provider.getByAlias(alias);
-        return new OrganizationGroupSync(session, realm, provider, organization, idp, mapperModel);
+        return new OrganizationGroupSync(
+                session,
+                realm,
+                destination.provider(),
+                destination.organization(),
+                idp,
+                mapperModel);
     }
 
     /**
-     * Describes why {@code alias} cannot be used as the destination organization of a mapper on
-     * {@code idp}, or returns {@code null} when it can. Needs the realm of the mapper in the
-     * session context.
+     * The destination organization of a mapper, resolved once: either the organization and its
+     * provider, or the problem that keeps the mapper from using it.
      */
-    static String organizationProblem(
+    record Destination(
+            OrganizationProvider provider, OrganizationModel organization, String problem) {
+
+        private static Destination problem(String problem) {
+            return new Destination(null, null, problem);
+        }
+    }
+
+    /**
+     * Resolves {@code alias} as the destination organization of a mapper on {@code idp}. Needs the
+     * realm of the mapper in the session context.
+     */
+    static Destination resolveDestination(
             KeycloakSession session, String alias, IdentityProviderModel idp) {
         OrganizationProvider provider = session.getProvider(OrganizationProvider.class);
         if (provider == null || !provider.isEnabled()) {
-            return "organizations are disabled in the realm.";
+            return Destination.problem("organizations are disabled in the realm.");
         }
 
         OrganizationModel organization = provider.getByAlias(alias);
         if (organization == null) {
-            return "there is no organization with the alias '" + alias + "'.";
+            return Destination.problem("there is no organization with the alias '" + alias + "'.");
         }
         if (!organization.isEnabled()) {
-            return "organization '" + alias + "' is disabled.";
+            return Destination.problem("organization '" + alias + "' is disabled.");
         }
         if (idp == null || !idp.isLinkedToOrganization(organization.getId())) {
             String idpAlias = idp == null ? null : idp.getAlias();
-            return "identity provider '"
-                    + idpAlias
-                    + "' is not linked to organization '"
-                    + alias
-                    + "'.";
+            return Destination.problem(
+                    "identity provider '"
+                            + idpAlias
+                            + "' is not linked to organization '"
+                            + alias
+                            + "'.");
         }
-        return null;
+        return new Destination(provider, organization, null);
     }
 
     /**

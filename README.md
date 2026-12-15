@@ -19,6 +19,13 @@ Each mapper can also send the groups to an
 [organization](https://www.keycloak.org/docs/latest/server_admin/)
 instead of the realm. Add one mapper per organization.
 
+Use only one mapper per identity provider and organization. Each mapper removes
+the groups that its own claim no longer lists, so two mappers on the same
+identity provider and organization can undo each other, and the result depends
+on the order in which they run. The startup check warns about this setup. The
+same can happen across identity providers, but only for a user who is linked to
+both: a login through one can remove a group that the mapper of the other gave.
+
 The mapper form has these fields. Destination organization and Claim group
 prefix appear only when the realm has at least one organization; reload the
 form after you create the first one.
