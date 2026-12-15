@@ -16,6 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,19 +34,30 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           pom_version="$(mvn -q -B help:evaluate \
             -Dexpression=project.version -DforceStdout)"
           tag="v${pom_version}"
           echo "pom_version=$pom_version" >>"$GITHUB_OUTPUT"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release_exists=true" >>"$GITHUB_OUTPUT"
-            echo "::notice::GitHub Release $tag already exists; nothing to release."
-          else
-            echo "release_exists=false" >>"$GITHUB_OUTPUT"
-            echo "::notice::Releasing $tag."
-          fi
+          status="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/releases/tags/$tag")"
+          case "$status" in
+            200)
+              echo "release_exists=true" >>"$GITHUB_OUTPUT"
+              echo "::notice::GitHub Release $tag already exists; nothing to release."
+              ;;
+            404)
+              echo "release_exists=false" >>"$GITHUB_OUTPUT"
+              echo "::notice::Releasing $tag."
+              ;;
+            *)
+              echo "::error::Unexpected GitHub API status $status while checking release $tag."
+              exit 1
+              ;;
+          esac
 
       - name: Build
         if: steps.version.outputs.release_exists == 'false'
@@ -53,6 +66,14 @@ jobs:
         run: |
           mvn -B clean package
           test -f "target/keycloak-oidc-group-mapper-${POM_VERSION}.jar"
+          cd target
+          sha256sum "keycloak-oidc-group-mapper-${POM_VERSION}.jar" >SHA256SUMS
+
+      - name: Attest build provenance
+        if: steps.version.outputs.release_exists == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/keycloak-oidc-group-mapper-${{ steps.version.outputs.pom_version }}.jar
 
       - name: Generate GitHub App token
         if: steps.version.outputs.release_exists == 'false'
@@ -68,21 +89,52 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           TAG: ${{ steps.version.outputs.tag }}
+          REPO: ${{ github.repository }}
         run: |
-          if gh api --method GET "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
-            echo "::notice::Tag $TAG already exists; retaining it."
-          else
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$TAG" \
-              -f sha="$(git rev-parse HEAD)"
-          fi
+          status="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+          case "$status" in
+            200)
+              # Retain only a tag that actually points at the checked-out
+              # HEAD; otherwise the JAR built now would be published under a
+              # tag describing different code.
+              ref_json="$(curl -sS -f \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/git/ref/tags/$TAG")"
+              object_sha="$(printf '%s' "$ref_json" | jq -r '.object.sha')"
+              object_type="$(printf '%s' "$ref_json" | jq -r '.object.type')"
+              if [ "$object_type" = "tag" ]; then
+                # Annotated tag: dereference the tag object to its commit.
+                object_sha="$(curl -sS -f \
+                  -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/$REPO/git/tags/$object_sha" | jq -r '.object.sha')"
+              fi
+              if [ "$object_sha" != "$(git rev-parse HEAD)" ]; then
+                echo "::error::Existing tag $TAG points to $object_sha, not built HEAD $(git rev-parse HEAD); refusing to publish under a mismatched tag."
+                exit 1
+              fi
+              echo "::notice::Tag $TAG already exists and points to HEAD; retaining it."
+              ;;
+            404)
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f ref="refs/tags/$TAG" \
+                -f sha="$(git rev-parse HEAD)"
+              ;;
+            *)
+              echo "::error::Unexpected GitHub API status $status while checking tag $TAG."
+              exit 1
+              ;;
+          esac
 
       - name: Create GitHub release
         if: steps.version.outputs.release_exists == 'false'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           token: ${{ steps.generate-token.outputs.token }}
           tag_name: ${{ steps.version.outputs.tag }}
           name: ${{ steps.version.outputs.tag }}
           generate_release_notes: true
-          files: target/keycloak-oidc-group-mapper-${{ steps.version.outputs.pom_version }}.jar
+          files: |
+            target/keycloak-oidc-group-mapper-${{ steps.version.outputs.pom_version }}.jar
+            target/SHA256SUMS
