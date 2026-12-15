@@ -163,16 +163,42 @@ public class KeycloakAdminApi {
     public void createGroupMapper(
             String realm, String alias, String groupClaim, String overrideGroupPath)
             throws IOException, InterruptedException {
+        Map<String, String> config = new LinkedHashMap<>();
+        if (overrideGroupPath != null) {
+            config.put("override_group_path", overrideGroupPath);
+        }
+        createGroupMapper(realm, alias, groupClaim, config);
+    }
+
+    /**
+     * Attaches the mapper under test to the identity provider with the given extra settings, on top
+     * of the sync mode and the groups claim.
+     */
+    public void createGroupMapper(
+            String realm, String alias, String groupClaim, Map<String, String> settings)
+            throws IOException, InterruptedException {
+        createGroupMapper(realm, alias, "groups", groupClaim, settings);
+    }
+
+    /**
+     * Attaches a named mapper under test to the identity provider. The name must be unique on the
+     * identity provider, so several mappers need different names.
+     */
+    public void createGroupMapper(
+            String realm,
+            String alias,
+            String mapperName,
+            String groupClaim,
+            Map<String, String> settings)
+            throws IOException, InterruptedException {
 
         Map<String, String> config = new LinkedHashMap<>();
         config.put("syncMode", "INHERIT");
         config.put("group_claim", groupClaim);
-        if (overrideGroupPath != null) {
-            config.put("override_group_path", overrideGroupPath);
-        }
+        config.putAll(settings);
 
         Map<String, Object> mapper = new LinkedHashMap<>();
-        mapper.put("name", "groups");
+        mapper.put("name", mapperName);
         mapper.put("identityProviderAlias", alias);
         mapper.put("identityProviderMapper", GroupOIDCMapper.PROVIDER_ID);
         mapper.put("config", config);
@@ -220,6 +246,156 @@ public class KeycloakAdminApi {
         get("/admin/realms/" + realm + "/users/" + userId + "/groups")
                 .forEach(group -> paths.add(group.get("path").asText()));
         return paths;
+    }
+
+    /** Turns on the organizations feature of the realm. */
+    public void enableOrganizations(String realm) throws IOException, InterruptedException {
+        HttpResponse<String> response =
+                send(
+                        "PUT",
+                        "/admin/realms/" + realm,
+                        Map.of("realm", realm, "organizationsEnabled", true));
+        if (response.statusCode() / 100 != 2) {
+            throw new IOException(
+                    "Enabling organizations failed: "
+                            + response.statusCode()
+                            + " "
+                            + response.body());
+        }
+    }
+
+    /** Creates an organization and returns its id. */
+    public String createOrganization(String realm, String alias)
+            throws IOException, InterruptedException {
+        return postForId(
+                "/admin/realms/" + realm + "/organizations",
+                Map.of("name", alias, "alias", alias, "enabled", true));
+    }
+
+    /** Links the identity provider to the organization. */
+    public void linkIdentityProvider(String realm, String organizationId, String idpAlias)
+            throws IOException, InterruptedException {
+        // The endpoint takes the bare alias as a JSON string.
+        post(
+                "/admin/realms/"
+                        + realm
+                        + "/organizations/"
+                        + organizationId
+                        + "/identity-providers",
+                idpAlias);
+    }
+
+    /**
+     * Turns automatic membership on or off on the link between the identity provider and the
+     * organization. With it on, Keycloak makes the user a member at their first login.
+     */
+    public void setAutoMembership(
+            String realm, String organizationId, String idpAlias, boolean autoMembership)
+            throws IOException, InterruptedException {
+        HttpResponse<String> response =
+                send(
+                        "PUT",
+                        "/admin/realms/"
+                                + realm
+                                + "/organizations/"
+                                + organizationId
+                                + "/identity-providers/"
+                                + idpAlias,
+                        Map.of(
+                                "organizationId",
+                                organizationId,
+                                "autoMembership",
+                                autoMembership,
+                                "membershipType",
+                                "UNMANAGED"));
+        if (response.statusCode() / 100 != 2) {
+            throw new IOException(
+                    "Updating the organization link failed: "
+                            + response.statusCode()
+                            + " "
+                            + response.body());
+        }
+    }
+
+    /** Makes the user a member of the organization. */
+    public void addOrganizationMember(String realm, String organizationId, String username)
+            throws IOException, InterruptedException {
+        post(
+                "/admin/realms/" + realm + "/organizations/" + organizationId + "/members",
+                findUserId(realm, username));
+    }
+
+    /** The names of the organization groups the user belongs to. */
+    public List<String> findOrganizationGroupNames(
+            String realm, String organizationId, String username)
+            throws IOException, InterruptedException {
+        List<String> names = new ArrayList<>();
+        get("/admin/realms/"
+                        + realm
+                        + "/organizations/"
+                        + organizationId
+                        + "/members/"
+                        + findUserId(realm, username)
+                        + "/groups")
+                .forEach(group -> names.add(group.get("name").asText()));
+        return names;
+    }
+
+    /** Creates a top-level organization group and puts the user in it. */
+    /** Creates a top-level organization group, as an administrator would, and returns its id. */
+    public String createOrganizationGroup(String realm, String organizationId, String groupName)
+            throws IOException, InterruptedException {
+        return postForId(organizationGroupsPath(realm, organizationId), Map.of("name", groupName));
+    }
+
+    private static String organizationGroupsPath(String realm, String organizationId) {
+        return "/admin/realms/" + realm + "/organizations/" + organizationId + "/groups";
+    }
+
+    public void joinOrganizationGroup(
+            String realm, String organizationId, String username, String groupName)
+            throws IOException, InterruptedException {
+        String groupsPath = organizationGroupsPath(realm, organizationId);
+        String groupId = createOrganizationGroup(realm, organizationId, groupName);
+        HttpResponse<String> response =
+                send(
+                        "PUT",
+                        groupsPath + "/" + groupId + "/members/" + findUserId(realm, username),
+                        null);
+        if (response.statusCode() / 100 != 2) {
+            throw new IOException(
+                    "Joining organization group "
+                            + groupName
+                            + " failed: "
+                            + response.statusCode()
+                            + " "
+                            + response.body());
+        }
+    }
+
+    /**
+     * The options the admin console offers for a property of a mapper type, read from the same
+     * endpoint the mapper form uses.
+     */
+    public List<String> findMapperPropertyOptions(
+            String realm, String idpAlias, String mapperType, String property)
+            throws IOException, InterruptedException {
+        JsonNode types =
+                get(
+                        "/admin/realms/"
+                                + realm
+                                + "/identity-provider/instances/"
+                                + idpAlias
+                                + "/mapper-types");
+
+        List<String> options = new ArrayList<>();
+        for (JsonNode candidate : types.get(mapperType).get("properties")) {
+            if (property.equals(candidate.get("name").asText())) {
+                candidate.path("options").forEach(option -> options.add(option.asText()));
+                return options;
+            }
+        }
+        throw new IOException("Mapper type " + mapperType + " has no property " + property);
     }
 
     /** Puts the user in a group by path, used to set up state a login should not touch. */

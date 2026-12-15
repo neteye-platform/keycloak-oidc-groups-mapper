@@ -8,6 +8,55 @@ group.
 
 Packaged as a jar that you drop into Keycloak's `providers` directory.
 
+## Mapping groups into an organization
+
+Each mapper can also send the groups to an
+[organization](https://www.keycloak.org/docs/latest/server_admin/)
+instead of the realm. Add one mapper per organization.
+
+| Field | What it does |
+| --- | --- |
+| Claim for group array | The token claim that holds the groups. |
+| Override base groups path | Parent path of the groups in the realm. Empty means the IdP alias. Used only when Destination organization is empty. |
+| Destination organization | Empty keeps the groups in the realm. An organization alias sends them to the top level of that organization. The dropdown lists the organizations of the realm; reload the page to see new ones. |
+| Claim group prefix | Parent group in the claim that selects the organization. Only claim values under it are used, and it is removed from the name. Empty means the organization alias. Used only when Destination organization is selected. |
+
+With the destination organization `acme` and an empty prefix:
+
+| Claim value | Organization group |
+| --- | --- |
+| `acme/admins` or `/acme/admins` | `admins` |
+| `acme/eu/admins` | `eu-admins` (a slash becomes `-`, as in the realm) |
+| `acme2/admins`, `other`, `acme` | none: not under the prefix |
+
+Rules:
+
+- The identity provider must be linked to the organization, and the user must
+  be a member of it. Otherwise the mapper skips the groups. A missing or
+  unlinked organization is logged as a warning; a user who is not a member is
+  logged at DEBUG level. Keycloak adds the membership at the first login when
+  the link has automatic membership turned on.
+- The mapper only uses organization groups that it created. It marks them with
+  its id in the `oidc-group-mapper.managed-by` group attribute. If a group with
+  the same name already exists without this attribute, the mapper skips it and
+  logs a warning, so the identity provider cannot put users into groups that an
+  administrator created. To let the mapper use such a group, add the attribute
+  with the mapper id to it.
+- On later logins the mapper removes the user from the groups with its mark
+  that the token no longer claims. This also removes memberships an
+  administrator added by hand to those groups, as for the groups under the base
+  path in the realm. Memberships in all other groups stay. Removal needs sync
+  mode `FORCE`, as for the realm.
+- A group that grants admin roles is joined only when the identity provider
+  allows admin role mapping, as for Keycloak's own group mappers.
+- Two first logins at the same moment that claim the same new group can race:
+  one of them can fail and must log in again. Mapping into the realm has the
+  same limit.
+- Keycloak does not let a custom mapper check its settings on save. Settings
+  that cannot work (an unknown, disabled or unlinked organization, or a field
+  ignored for the chosen destination) are logged as warnings at startup, or at
+  the first login that meets them. Each warning is logged once per server run.
+
 ## Build and test
 
 ```sh
@@ -35,20 +84,26 @@ scripts/test.sh spotless:apply   # fix formatting
 
 ```text
 src/main/java/.../mappers/
-  GroupOIDCMapper.java          the SPI: importNewUser / updateBrokeredUser
-  GroupOIDCMapperUtil.java      path building and group creation
+  GroupOIDCMapper.java          the SPI: config properties, importNewUser / updateBrokeredUser
+  GroupOIDCMapperUtil.java      realm destination: path building and group creation
+  OrganizationGroupSync.java    organization destination: prefix, groups, markers
+  MapperConfigCheck.java        startup warnings about settings that cannot work
+  MapperWarnings.java           logs each mapper problem once per server run
   GroupOIDCMapperConstant.java  config property names
 src/main/resources/META-INF/services/
   org.keycloak.broker.provider.IdentityProviderMapper   <- registers the SPI
 
 src/test/java/.../mappers/
   GroupOIDCMapperUtilTest.java  unit tests on the path logic
+  OrganizationGroupSyncTest.java unit tests on the prefix logic and settings
   GroupOIDCMapperIT.java        integration tests against a real Keycloak
   support/                      mock OIDC provider, admin API, login driver
 ```
 
-Adding a config property means touching `GroupOIDCMapperConstant` and the
-static block in `GroupOIDCMapper` that builds `mapperConfigProperties`.
+Adding a config property means touching `GroupOIDCMapperConstant` and
+`getConfigProperties()` in `GroupOIDCMapper`. That method builds the list on
+every call, because the destination organization dropdown depends on the realm
+being edited.
 
 ## Releasing
 
