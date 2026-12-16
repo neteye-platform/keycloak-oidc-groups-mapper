@@ -11,11 +11,12 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 
 /**
- * Checks the settings of every mapper of this type at startup and logs the ones that cannot work.
+ * Checks the settings of every organization group mapper at startup and logs the ones that cannot
+ * work.
  *
- * <p>Keycloak gives a custom identity provider mapper no say when an administrator saves it, so a
- * destination organization that is missing or not linked would otherwise only show up at the next
- * login. This check never fails the startup: it only logs.
+ * <p>Keycloak gives a custom identity provider mapper no say when an administrator saves it, so an
+ * organization that is missing or not linked would otherwise only show up at the next login. This
+ * check never fails the startup: it only logs.
  */
 final class MapperConfigCheck {
 
@@ -46,7 +47,7 @@ final class MapperConfigCheck {
                     session.identityProviders()
                             .getMappersStream()
                             .filter(mapper ->
-                                    GroupOIDCMapper.PROVIDER_ID.equals(
+                                    OrganizationGroupOIDCMapper.PROVIDER_ID.equals(
                                             mapper.getIdentityProviderMapper()))
                             .collect(Collectors.toList());
 
@@ -64,26 +65,23 @@ final class MapperConfigCheck {
             KeycloakSession session,
             IdentityProviderMapperModel mapper,
             List<IdentityProviderMapperModel> mappers) {
-        List<String> problems =
-                new ArrayList<>(GroupOIDCMapper.ignoredSettings(mapper.getConfig()));
+        List<String> problems = new ArrayList<>();
 
-        if (OrganizationGroupSync.targetsOrganization(mapper)) {
-            IdentityProviderModel idp =
-                    session.identityProviders().getByAlias(mapper.getIdentityProviderAlias());
-            String problem =
-                    OrganizationGroupSync.resolveDestination(
-                                    session,
-                                    OrganizationGroupSync.destinationAlias(mapper.getConfig()),
-                                    idp)
-                            .problem();
-            if (problem != null) {
-                problems.add(problem);
-            }
+        IdentityProviderModel idp =
+                session.identityProviders().getByAlias(mapper.getIdentityProviderAlias());
+        String problem =
+                OrganizationGroupSync.resolveDestination(
+                                session,
+                                OrganizationGroupSync.organizationAlias(mapper.getConfig()),
+                                idp)
+                        .problem();
+        if (problem != null) {
+            problems.add(problem);
+        }
 
-            String shared = sharedDestination(mapper, mappers);
-            if (shared != null) {
-                problems.add(shared);
-            }
+        String shared = sharedDestination(mapper, mappers);
+        if (shared != null) {
+            problems.add(shared);
         }
         return problems;
     }
@@ -96,7 +94,7 @@ final class MapperConfigCheck {
      */
     static String sharedDestination(
             IdentityProviderMapperModel mapper, List<IdentityProviderMapperModel> mappers) {
-        String alias = OrganizationGroupSync.destinationAlias(mapper.getConfig());
+        String alias = OrganizationGroupSync.organizationAlias(mapper.getConfig());
         if (alias == null) {
             return null;
         }
@@ -110,7 +108,7 @@ final class MapperConfigCheck {
                                         mapper.getIdentityProviderAlias()))
                         .filter(other ->
                                 alias.equals(
-                                        OrganizationGroupSync.destinationAlias(other.getConfig())))
+                                        OrganizationGroupSync.organizationAlias(other.getConfig())))
                         .map(IdentityProviderMapperModel::getName)
                         .sorted()
                         .collect(Collectors.toList());

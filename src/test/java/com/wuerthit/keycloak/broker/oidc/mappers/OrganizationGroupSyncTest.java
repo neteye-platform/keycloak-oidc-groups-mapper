@@ -12,17 +12,14 @@ import org.keycloak.models.IdentityProviderMapperModel;
 import org.keycloak.provider.ProviderConfigProperty;
 
 /**
- * Unit tests for the claim group prefix handling and the settings of the organization destination.
+ * Unit tests for the claim group prefix handling and the settings of the organization group mapper.
  * The behaviour against real organizations lives in {@link GroupOIDCMapperIT}.
  */
 class OrganizationGroupSyncTest {
 
     private static final String GROUP_CLAIM = GroupOIDCMapperConstant.GROUP_CLAIM_NAME_PROPERTY;
     private static final String PREFIX = GroupOIDCMapperConstant.CLAIM_GROUP_PREFIX_PROPERTY;
-    private static final String ORGANIZATION =
-            GroupOIDCMapperConstant.DESTINATION_ORGANIZATION_PROPERTY;
-    private static final String OVERRIDE =
-            GroupOIDCMapperConstant.OVERRIDE_BASE_GROUP_PATH_PROPERTY;
+    private static final String ORGANIZATION = GroupOIDCMapperConstant.ORGANIZATION_PROPERTY;
 
     @ParameterizedTest(name = "{0} under {1} is {2}")
     @CsvSource({
@@ -73,43 +70,21 @@ class OrganizationGroupSyncTest {
         assertEquals("org", OrganizationGroupSync.claimGroupPrefix(Map.of(), "org"));
     }
 
-    @Test
-    void ignoredSettingsFlagOnlyTheFieldThatDoesNotApply() {
-        assertEquals(1, GroupOIDCMapper.ignoredSettings(Map.of(PREFIX, "acme")).size());
-        assertEquals(
-                1,
-                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "-", PREFIX, "acme")).size());
-        assertEquals(
-                1,
-                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "acme", OVERRIDE, "/parent"))
-                        .size());
-
-        assertEquals(List.of(), GroupOIDCMapper.ignoredSettings(Map.of(OVERRIDE, "/parent")));
-        assertEquals(
-                List.of(),
-                GroupOIDCMapper.ignoredSettings(Map.of(ORGANIZATION, "acme", PREFIX, "acme")));
-    }
-
     /**
-     * The admin console preselects the first option, so "-" must come first, and only once even
-     * when an organization has that alias. Without organizations, only the realm fields show.
+     * The form reads from source to target, and the dropdown offers only organizations: without a
+     * default, the admin console preselects the first one.
      */
     @Test
-    void organizationFieldsAppearOnlyWithOrganizationsAndOfferTheRealmFirst() {
-        List<ProviderConfigProperty> properties =
-                GroupOIDCMapper.configProperties(List.of("-", "acme", "beta"));
-        ProviderConfigProperty destination = properties.get(2);
-
-        assertEquals(List.of(GROUP_CLAIM, OVERRIDE, ORGANIZATION, PREFIX), names(properties));
-        assertEquals(ProviderConfigProperty.LIST_TYPE, destination.getType());
-        assertEquals(List.of("-", "acme", "beta"), destination.getOptions());
-        assertEquals("-", destination.getDefaultValue());
-
+    void theFormGoesFromTheClaimToTheOrganization() {
         assertEquals(
-                List.of(GROUP_CLAIM, OVERRIDE), names(GroupOIDCMapper.configProperties(List.of())));
-        assertEquals(
-                List.of(GROUP_CLAIM, OVERRIDE),
-                names(GroupOIDCMapper.configProperties(List.of("-"))));
+                List.of(GROUP_CLAIM, PREFIX, ORGANIZATION),
+                names(new OrganizationGroupOIDCMapper().getConfigProperties()));
+
+        ProviderConfigProperty organization =
+                OrganizationGroupOIDCMapper.organizationProperty(List.of("acme", "beta"));
+        assertEquals(ProviderConfigProperty.LIST_TYPE, organization.getType());
+        assertEquals(List.of("acme", "beta"), organization.getOptions());
+        assertNull(organization.getDefaultValue());
     }
 
     /** Two mappers on one identity provider and organization can undo each other's removals. */
@@ -118,9 +93,9 @@ class OrganizationGroupSyncTest {
         IdentityProviderMapperModel a = mapper("a", "idp1", "acme");
         IdentityProviderMapperModel c = mapper("c", "idp2", "acme");
         IdentityProviderMapperModel d = mapper("d", "idp1", "beta");
-        IdentityProviderMapperModel e = mapper("e", "idp1", "-");
+        IdentityProviderMapperModel e = mapper("e", "idp1", "");
         List<IdentityProviderMapperModel> all =
-                List.of(a, mapper("b", "idp1", "acme"), c, d, e, mapper("f", "idp1", "-"));
+                List.of(a, mapper("b", "idp1", "acme"), c, d, e, mapper("f", "idp1", ""));
 
         assertEquals(
                 "mapper(s) 'b' on the same identity provider also target organization 'acme'.",

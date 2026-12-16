@@ -110,8 +110,7 @@ class GroupOIDCMapperUtilTest {
         @Test
         void flattensSlashesSoTheNameStaysOneLevel() {
             assertEquals("team-sub", GroupOIDCMapperUtil.sanitizeGroupName("team/sub"));
-            assertEquals("a-b", GroupOIDCMapperUtil.sanitizeGroupName("/a/b/"));
-            assertEquals("", GroupOIDCMapperUtil.sanitizeGroupName("/"));
+            assertEquals("-a-b-", GroupOIDCMapperUtil.sanitizeGroupName("/a/b/"));
         }
 
         @Test

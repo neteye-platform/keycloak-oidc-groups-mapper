@@ -3,6 +3,7 @@ package com.wuerthit.keycloak.broker.oidc.mappers.support;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wuerthit.keycloak.broker.oidc.mappers.GroupOIDCMapper;
+import com.wuerthit.keycloak.broker.oidc.mappers.OrganizationGroupOIDCMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -155,7 +156,7 @@ public class KeycloakAdminApi {
     }
 
     /**
-     * Attaches the mapper under test to the identity provider.
+     * Attaches the realm group mapper to the identity provider.
      *
      * @param overrideGroupPath the {@code override_group_path} config, or {@code null} to leave it
      *     unset so the mapper falls back to the IdP alias
@@ -164,43 +165,52 @@ public class KeycloakAdminApi {
             String realm, String alias, String groupClaim, String overrideGroupPath)
             throws IOException, InterruptedException {
         Map<String, String> config = new LinkedHashMap<>();
+        config.put("group_claim", groupClaim);
         if (overrideGroupPath != null) {
             config.put("override_group_path", overrideGroupPath);
         }
-        createGroupMapper(realm, alias, groupClaim, config);
+        createMapper(realm, alias, GroupOIDCMapper.PROVIDER_ID, "groups", config);
     }
 
     /**
-     * Attaches the mapper under test to the identity provider with the given extra settings, on top
-     * of the sync mode and the groups claim.
+     * Attaches an organization group mapper to the identity provider. The name must be unique on
+     * the identity provider, so several mappers need different names.
+     *
+     * @param claimGroupPrefix the {@code claim_group_prefix} config, or {@code null} to leave it
+     *     unset so the mapper falls back to the organization alias
      */
-    public void createGroupMapper(
-            String realm, String alias, String groupClaim, Map<String, String> settings)
-            throws IOException, InterruptedException {
-        createGroupMapper(realm, alias, "groups", groupClaim, settings);
-    }
-
-    /**
-     * Attaches a named mapper under test to the identity provider. The name must be unique on the
-     * identity provider, so several mappers need different names.
-     */
-    public void createGroupMapper(
+    public void createOrganizationGroupMapper(
             String realm,
             String alias,
             String mapperName,
             String groupClaim,
+            String organizationAlias,
+            String claimGroupPrefix)
+            throws IOException, InterruptedException {
+        Map<String, String> config = new LinkedHashMap<>();
+        config.put("group_claim", groupClaim);
+        config.put("organization", organizationAlias);
+        if (claimGroupPrefix != null) {
+            config.put("claim_group_prefix", claimGroupPrefix);
+        }
+        createMapper(realm, alias, OrganizationGroupOIDCMapper.PROVIDER_ID, mapperName, config);
+    }
+
+    private void createMapper(
+            String realm,
+            String alias,
+            String mapperType,
+            String mapperName,
             Map<String, String> settings)
             throws IOException, InterruptedException {
-
         Map<String, String> config = new LinkedHashMap<>();
         config.put("syncMode", "INHERIT");
-        config.put("group_claim", groupClaim);
         config.putAll(settings);
 
         Map<String, Object> mapper = new LinkedHashMap<>();
         mapper.put("name", mapperName);
         mapper.put("identityProviderAlias", alias);
-        mapper.put("identityProviderMapper", GroupOIDCMapper.PROVIDER_ID);
+        mapper.put("identityProviderMapper", mapperType);
         mapper.put("config", config);
 
         post(

@@ -9,10 +9,8 @@ import com.wuerthit.keycloak.broker.oidc.mappers.support.KeycloakAdminApi;
 import com.wuerthit.keycloak.broker.oidc.mappers.support.MockOidcProvider;
 import java.io.File;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -170,12 +168,8 @@ class GroupOIDCMapperIT {
         String organizationId = admin.createOrganization(realm, organizationAlias);
         admin.linkIdentityProvider(realm, organizationId, IDP_ALIAS);
 
-        Map<String, String> settings = new LinkedHashMap<>();
-        settings.put("organization", organizationAlias);
-        if (claimGroupPrefix != null) {
-            settings.put("claim_group_prefix", claimGroupPrefix);
-        }
-        admin.createGroupMapper(realm, IDP_ALIAS, "groups", settings);
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "groups", "groups", organizationAlias, claimGroupPrefix);
         admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
         return organizationId;
     }
@@ -208,14 +202,13 @@ class GroupOIDCMapperIT {
     }
 
     @Test
-    @DisplayName("A slash inside a claimed group name is flattened, and a leading one is dropped")
+    @DisplayName("A slash inside a claimed group name is flattened, not read as nesting")
     void aSlashInTheGroupNameIsFlattened(TestInfo testInfo) throws Exception {
-        givenRealm(testInfo, List.of("team/sub", "/acme/admins"), "/parent-group");
+        givenRealm(testInfo, List.of("team/sub"), "/parent-group");
 
         whenUserLogsIn();
 
-        assertIterableEquals(
-                List.of("/parent-group/acme-admins", "/parent-group/team-sub"), userGroupPaths());
+        assertIterableEquals(List.of("/parent-group/team-sub"), userGroupPaths());
     }
 
     @Test
@@ -260,39 +253,28 @@ class GroupOIDCMapperIT {
                 List.of("/manually-assigned", "/parent-group/group2"), userGroupPaths());
     }
 
+    /**
+     * The realm mapper keeps the form it had before the organization mapper existed, and the
+     * organization dropdown lists the organizations of the edited realm. The form is read from the
+     * same endpoint the admin console uses.
+     */
     @Test
-    @DisplayName("Without organizations, the form hides the organization fields and ignores them")
-    void withoutAnOrganizationTheClaimGroupPrefixIsIgnored(TestInfo testInfo) throws Exception {
-        realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
-        idp.registerClient(realm, USERNAME, List.of("acme/admins"));
-        admin.createRealm(realm);
-        admin.createIdentityProvider(realm, IDP_ALIAS, realm, idp.baseUrl());
-        admin.createGroupMapper(
-                realm,
-                IDP_ALIAS,
-                "groups",
-                Map.of("override_group_path", "/parent-group", "claim_group_prefix", "acme"));
-        admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
-
-        assertIterableEquals(
-                List.of("group_claim", "override_group_path"),
-                admin.findMapperPropertyNames(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
-
-        whenUserLogsIn();
-
-        assertIterableEquals(List.of("/parent-group/acme-admins"), userGroupPaths());
-    }
-
-    @Test
-    @DisplayName("The destination organization dropdown lists the organizations of the realm")
-    void theDropdownListsTheOrganizationsOfTheRealm(TestInfo testInfo) throws Exception {
+    @DisplayName("Each mapper type shows its own form, with the organizations of the realm")
+    void eachMapperTypeShowsItsOwnForm(TestInfo testInfo) throws Exception {
         givenOrganizationRealm(testInfo, List.of(), "beta", null);
         admin.createOrganization(realm, "acme");
 
         assertIterableEquals(
-                List.of("-", "acme", "beta"),
+                List.of("group_claim", "override_group_path"),
+                admin.findMapperPropertyNames(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
+        assertIterableEquals(
+                List.of("group_claim", "claim_group_prefix", "organization"),
+                admin.findMapperPropertyNames(
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID));
+        assertIterableEquals(
+                List.of("acme", "beta"),
                 admin.findMapperPropertyOptions(
-                        realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID, "organization"));
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID, "organization"));
     }
 
     @Test
@@ -310,7 +292,7 @@ class GroupOIDCMapperIT {
     }
 
     /**
-     * The use case the organization destination exists for: one identity provider serves several
+     * The use case the organization group mapper exists for: one identity provider serves several
      * organizations, with one mapper per organization. The claim group prefix sends each value to
      * its own organization, and each mapper only re-syncs the groups it marked: a group with the
      * same name in the other organization, and a group an administrator assigned, survive. A group
@@ -325,7 +307,7 @@ class GroupOIDCMapperIT {
                 realm,
                 USERNAME,
                 List.of(
-                        "acme/admins",
+                        "/acme/admins",
                         "acme/billing",
                         "beta/admins",
                         "beta/eu/devs",
@@ -341,14 +323,10 @@ class GroupOIDCMapperIT {
         admin.createOrganizationGroup(realm, acmeId, "billing");
         // One mapper falls back to the organization alias, the other names its prefix, because the
         // claim calls that organization "beta" while its alias is "beta-org".
-        admin.createGroupMapper(
-                realm, IDP_ALIAS, "acme-groups", "groups", Map.of("organization", "acme"));
-        admin.createGroupMapper(
-                realm,
-                IDP_ALIAS,
-                "beta-groups",
-                "groups",
-                Map.of("organization", "beta-org", "claim_group_prefix", "beta"));
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "acme-groups", "groups", "acme", null);
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "beta-groups", "groups", "beta-org", "beta");
         admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
 
         whenUserLogsIn();

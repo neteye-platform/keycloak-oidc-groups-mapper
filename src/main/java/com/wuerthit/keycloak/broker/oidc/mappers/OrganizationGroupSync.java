@@ -21,8 +21,7 @@ import org.keycloak.organization.OrganizationProvider;
 import org.keycloak.representations.idm.MembershipType;
 
 /**
- * Maps the claimed groups into the top level of an organization, for a mapper whose destination
- * organization is set.
+ * Maps the claimed groups into the top level of the organization of an organization group mapper.
  *
  * <p>Only the claim values below the claim group prefix are used, and the prefix is stripped from
  * their names: with the prefix {@code acme}, {@code acme/admins} becomes the organization group
@@ -58,28 +57,11 @@ class OrganizationGroupSync {
         this.mapperModel = mapperModel;
     }
 
-    /** Whether the mapper has a destination organization, i.e. does not map into the realm. */
-    static boolean targetsOrganization(IdentityProviderMapperModel mapperModel) {
-        return !isBlank(destinationAlias(mapperModel.getConfig()));
-    }
-
-    /**
-     * The alias of the destination organization, or {@code null} when the groups stay in the realm:
-     * the value is missing, empty, or {@link GroupOIDCMapperConstant#NO_ORGANIZATION}.
-     */
-    static String destinationAlias(Map<String, String> config) {
-        String alias = config == null ? null : config.get(destinationKey());
-        if (alias == null) {
-            return null;
-        }
-        alias = alias.trim();
-        return alias.isEmpty() || GroupOIDCMapperConstant.NO_ORGANIZATION.equals(alias)
-                ? null
-                : alias;
-    }
-
-    private static String destinationKey() {
-        return GroupOIDCMapperConstant.DESTINATION_ORGANIZATION_PROPERTY;
+    /** The alias of the organization of the mapper, or {@code null} when none is set. */
+    static String organizationAlias(Map<String, String> config) {
+        String alias =
+                config == null ? null : config.get(GroupOIDCMapperConstant.ORGANIZATION_PROPERTY);
+        return isBlank(alias) ? null : alias.trim();
     }
 
     /**
@@ -92,7 +74,7 @@ class OrganizationGroupSync {
             IdentityProviderMapperModel mapperModel,
             IdentityProviderModel idp) {
         Destination destination =
-                resolveDestination(session, destinationAlias(mapperModel.getConfig()), idp);
+                resolveDestination(session, organizationAlias(mapperModel.getConfig()), idp);
         if (destination.problem() != null) {
             // The same text as the startup check, so the problem is logged only once.
             MapperWarnings.warnOnce(realm, mapperModel, destination.problem());
@@ -125,6 +107,9 @@ class OrganizationGroupSync {
      */
     static Destination resolveDestination(
             KeycloakSession session, String alias, IdentityProviderModel idp) {
+        if (alias == null) {
+            return Destination.problem("no organization is selected.");
+        }
         OrganizationProvider provider = session.getProvider(OrganizationProvider.class);
         if (provider == null || !provider.isEnabled()) {
             return Destination.problem("organizations are disabled in the realm.");
@@ -181,7 +166,7 @@ class OrganizationGroupSync {
             if (group == null) {
                 group = provider.createGroup(organization, name, null);
             }
-            if (!GroupOIDCMapper.mayJoin(session, realm, group, mapperModel)) {
+            if (!AbstractGroupClaimMapper.mayJoin(session, realm, group, mapperModel)) {
                 continue;
             }
             markAsManaged(group);
@@ -260,7 +245,7 @@ class OrganizationGroupSync {
 
     /**
      * The claim group prefix of the mapper, without leading or trailing slashes. Empty falls back
-     * to the alias of the destination organization.
+     * to the alias of the organization.
      */
     static String claimGroupPrefix(Map<String, String> config, String organizationAlias) {
         String prefix =

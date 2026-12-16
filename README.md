@@ -6,18 +6,48 @@ from different providers cannot collide: two providers both emitting `admins`
 become `/provider-a/admins` and `/provider-b/admins` instead of one shared
 group.
 
-Each claim value becomes one group name. Leading and trailing slashes are
-dropped, and any other slash becomes `-`: `/acme/admins` becomes
-`acme-admins`. Versions up to 1.3.7 turned the leading slash into `-` too
-(`-acme-admins`).
+Packaged as a jar that you drop into Keycloak's `providers` directory. The jar
+has two mapper types:
 
-Packaged as a jar that you drop into Keycloak's `providers` directory.
+- **OIDC Group Path Mapper** (provider ID `oidc-group-mapper`): the groups go
+  to the realm, below a parent path.
+- **OIDC Organization Group Mapper** (provider ID
+  `oidc-organization-group-mapper`): the groups go to the top level of an
+  organization.
 
-## Mapping groups into an organization
+## OIDC Group Path Mapper
 
-Each mapper can also send the groups to an
-[organization](https://www.keycloak.org/docs/latest/server_admin/)
-instead of the realm. Add one mapper per organization.
+The form has these fields:
+
+- **Claim for group array**: the token claim that holds the groups.
+- **Override base groups path**: the parent path of the groups in the realm.
+  Empty means the IdP alias.
+
+Each claim value becomes one group name below the parent path. A slash in a
+value becomes `-`, so `team/sub` becomes `team-sub`.
+
+## OIDC Organization Group Mapper
+
+This mapper sends the groups to an
+[organization](https://www.keycloak.org/docs/latest/server_admin/). Add one
+mapper per organization. The form has these fields, from source to target:
+
+- **Claim for group array**: the token claim that holds the groups.
+- **Claim group prefix**: the parent group in the claim that selects the
+  organization, for example `acme` for `/acme/admins`. Only claim values under
+  it are used, and it is removed from the name. Empty means the organization
+  alias.
+- **Organization**: the organization that gets the groups, at its top level.
+  The dropdown lists the organizations of the realm. If it is empty, create an
+  organization first, then reload the page.
+
+With the organization `acme` and an empty prefix:
+
+| Claim value | Organization group |
+| --- | --- |
+| `/acme/admins` or `acme/admins` | `admins` |
+| `/acme/eu/admins` | `eu-admins` (a slash becomes `-`) |
+| `acme2/admins`, `other`, `acme` | none: not under the prefix |
 
 Use only one mapper per identity provider and organization. Each mapper removes
 the groups that its own claim no longer lists, so two mappers on the same
@@ -25,32 +55,6 @@ identity provider and organization can undo each other, and the result depends
 on the order in which they run. The startup check warns about this setup. The
 same can happen across identity providers, but only for a user who is linked to
 both: a login through one can remove a group that the mapper of the other gave.
-
-The mapper form has these fields. Destination organization and Claim group
-prefix appear only when the realm has at least one organization; reload the
-form after you create the first one.
-
-- **Claim for group array**: the token claim that holds the groups.
-- **Override base groups path**: the parent path of the groups in the realm.
-  Empty means the IdP alias. Used only when no destination organization is
-  selected.
-- **Destination organization**: `-` keeps the groups in the realm. An empty
-  value, as saved by earlier versions, means the same. An organization alias
-  sends them to the top level of that organization. The dropdown lists the
-  organizations of the realm; reload the page to see new ones. An organization
-  whose alias is `-` cannot be selected.
-- **Claim group prefix**: the parent group in the claim that selects the
-  organization, for example `acme` for `/acme/admins`. Only claim values under
-  it are used, and it is removed from the name. Empty means the organization
-  alias. Used only when Destination organization is selected.
-
-With the destination organization `acme` and an empty prefix:
-
-| Claim value | Organization group |
-| --- | --- |
-| `/acme/admins` or `acme/admins` | `admins` |
-| `/acme/eu/admins` | `eu-admins` (a slash becomes `-`, as in the realm) |
-| `acme2/admins`, `other`, `acme` | none: not under the prefix |
 
 Rules:
 
@@ -70,18 +74,19 @@ Rules:
 - The mapper marks the groups it joins with its id, in the
   `oidc-group-mapper.managed-by` group attribute. On later logins it removes the
   user from the groups with its mark that the token no longer claims. This also
-  removes memberships an administrator added by hand to those groups, as for
-  the groups under the base path in the realm. Memberships in all other groups
-  stay. Removal needs sync mode `FORCE`, as for the realm.
+  removes memberships an administrator added by hand to those groups, as the
+  realm mapper does below its parent path. Memberships in all other groups
+  stay. Removal needs sync mode `FORCE`.
 - A group that grants admin roles is joined only when the identity provider
   allows admin role mapping, as for Keycloak's own group mappers.
 - Two first logins at the same moment that claim the same new group can race:
-  one of them can fail and must log in again. Mapping into the realm has the
-  same limit.
+  one of them can fail and must log in again. The realm mapper has the same
+  limit.
 - Keycloak does not let a custom mapper check its settings on save. Settings
-  that cannot work (an unknown, disabled or unlinked organization, or a field
-  ignored for the chosen destination) are logged as warnings at startup, or at
-  the first login that meets them. Each warning is logged once per server run.
+  that cannot work (no organization, an unknown, disabled or unlinked
+  organization, or two mappers on one identity provider and organization) are
+  logged as warnings at startup, or at the first login that meets them. Each
+  warning is logged once per server run.
 
 ## Build and test
 
@@ -110,26 +115,28 @@ scripts/test.sh spotless:apply   # fix formatting
 
 ```text
 src/main/java/.../mappers/
-  GroupOIDCMapper.java          the SPI: config properties, importNewUser / updateBrokeredUser
-  GroupOIDCMapperUtil.java      realm destination: path building and group creation
-  OrganizationGroupSync.java    organization destination: prefix, groups, markers
-  MapperConfigCheck.java        startup warnings about settings that cannot work
-  MapperWarnings.java           logs each mapper problem once per server run
-  GroupOIDCMapperConstant.java  config property names
+  AbstractGroupClaimMapper.java    shared: IdPs, sync modes, claim reading
+  GroupOIDCMapper.java             realm mapper type: form, login hooks
+  GroupOIDCMapperUtil.java         realm mapper: path building and group creation
+  OrganizationGroupOIDCMapper.java organization mapper type: form, login hooks
+  OrganizationGroupSync.java       organization mapper: membership, groups
+  MapperConfigCheck.java           startup warnings about settings that cannot work
+  MapperWarnings.java              logs each mapper problem once per server run
+  GroupOIDCMapperConstant.java     config property names
 src/main/resources/META-INF/services/
-  org.keycloak.broker.provider.IdentityProviderMapper   <- registers the SPI
+  org.keycloak.broker.provider.IdentityProviderMapper   <- registers both types
 
 src/test/java/.../mappers/
-  GroupOIDCMapperUtilTest.java  unit tests on the path logic
-  OrganizationGroupSyncTest.java unit tests on the prefix logic and settings
-  GroupOIDCMapperIT.java        integration tests against a real Keycloak
-  support/                      mock OIDC provider, admin API, login driver
+  GroupOIDCMapperUtilTest.java     unit tests on the path logic
+  OrganizationGroupSyncTest.java   unit tests on the prefix logic and settings
+  GroupOIDCMapperIT.java           integration tests against a real Keycloak
+  support/                         mock OIDC provider, admin API, login driver
 ```
 
 Adding a config property means touching `GroupOIDCMapperConstant` and
-`getConfigProperties()` in `GroupOIDCMapper`. That method builds the list on
-every call, because the destination organization dropdown depends on the realm
-being edited.
+`getConfigProperties()` in the mapper type. In `OrganizationGroupOIDCMapper`,
+that method builds the list on every call, because the organization dropdown
+depends on the realm being edited.
 
 ## Releasing
 
