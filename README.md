@@ -38,8 +38,14 @@ mapper per organization. The form has these fields, from source to target:
   it are used, and it is removed from the name. Empty means the organization
   alias.
 - **Organization**: the organization that gets the groups, at its top level.
-  The dropdown lists the organizations of the realm. If it is empty, create an
-  organization first, then reload the page.
+  The dropdown lists only the organizations linked to the identity provider.
+
+The "Add mapper" list of an identity provider offers this mapper type only when
+organizations are enabled in the realm and the identity provider is linked to
+at least one organization. It also offers the type when the identity provider
+already has a mapper of this type, so that the admin console can still open
+that mapper. If there is then no organization to list, the form shows a note
+in place of the dropdown: a mapper saved now does nothing.
 
 With the organization `acme` and an empty prefix:
 
@@ -82,11 +88,13 @@ Rules:
 - Two first logins at the same moment that claim the same new group can race:
   one of them can fail and must log in again. The realm mapper has the same
   limit.
-- Keycloak does not let a custom mapper check its settings on save. Settings
-  that cannot work (no organization, an unknown, disabled or unlinked
-  organization, or two mappers on one identity provider and organization) are
-  logged as warnings at startup, or at the first login that meets them. Each
-  warning is logged once per server run.
+- Keycloak does not let a custom mapper check its settings on save. The admin
+  console selects the first organization of the list, but the admin REST API
+  can save any value, and a link can be removed later. Settings that cannot
+  work (no organization, an unknown, disabled or unlinked organization, or two
+  mappers on one identity provider and organization) are logged as warnings at
+  startup, or at the first login that meets them. Each warning is logged once
+  per server run.
 
 ## Build and test
 

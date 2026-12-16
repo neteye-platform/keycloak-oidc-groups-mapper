@@ -1,6 +1,7 @@
 package com.wuerthit.keycloak.broker.oidc.mappers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -253,16 +254,11 @@ class GroupOIDCMapperIT {
                 List.of("/manually-assigned", "/parent-group/group2"), userGroupPaths());
     }
 
-    /**
-     * The realm mapper keeps the form it had before the organization mapper existed, and the
-     * organization dropdown lists the organizations of the edited realm. The form is read from the
-     * same endpoint the admin console uses.
-     */
+    /** The realm mapper keeps the form it had before the organization mapper existed. */
     @Test
-    @DisplayName("Each mapper type shows its own form, with the organizations of the realm")
+    @DisplayName("Each mapper type shows its own form")
     void eachMapperTypeShowsItsOwnForm(TestInfo testInfo) throws Exception {
-        givenOrganizationRealm(testInfo, List.of(), "beta", null);
-        admin.createOrganization(realm, "acme");
+        givenOrganizationRealm(testInfo, List.of(), "acme", null);
 
         assertIterableEquals(
                 List.of("group_claim", "override_group_path"),
@@ -271,10 +267,52 @@ class GroupOIDCMapperIT {
                 List.of("group_claim", "claim_group_prefix", "organization"),
                 admin.findMapperPropertyNames(
                         realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID));
+    }
+
+    /**
+     * The "Add mapper" list of an identity provider offers the organization mapper only where it
+     * can work, and its dropdown lists only the organizations linked to that identity provider. The
+     * list is read from the same endpoint the admin console uses.
+     */
+    @Test
+    @DisplayName("The organization mapper follows the organization links of the identity provider")
+    void theOrganizationMapperFollowsTheLinksOfTheIdentityProvider(TestInfo testInfo)
+            throws Exception {
+        realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
+        admin.createRealm(realm);
+        admin.createIdentityProvider(realm, IDP_ALIAS, realm, idp.baseUrl());
+        admin.createIdentityProvider(realm, "other-idp", realm, idp.baseUrl());
+
+        // Organizations are disabled: only the realm mapper is offered.
+        assertTrue(admin.offersMapperType(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
+        assertFalse(offersOrganizationMapper());
+
+        // Enabled, but no organization is linked to the identity provider yet.
+        admin.enableOrganizations(realm);
+        String acmeId = admin.createOrganization(realm, "acme");
+        assertFalse(offersOrganizationMapper());
+
+        admin.linkIdentityProvider(realm, acmeId, IDP_ALIAS);
+        admin.linkIdentityProvider(realm, admin.createOrganization(realm, "beta"), IDP_ALIAS);
+        admin.linkIdentityProvider(realm, admin.createOrganization(realm, "gamma"), "other-idp");
         assertIterableEquals(
                 List.of("acme", "beta"),
                 admin.findMapperPropertyOptions(
                         realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID, "organization"));
+
+        // A mapper of the type keeps it offered, so the admin console can still open the mapper.
+        admin.createOrganizationGroupMapper(realm, IDP_ALIAS, "groups", "groups", "acme", null);
+        admin.setOrganizationsEnabled(realm, false);
+        assertTrue(offersOrganizationMapper());
+        // With no organization to list, a notice replaces the dropdown.
+        assertIterableEquals(
+                List.of("group_claim", "claim_group_prefix", "organization_notice"),
+                admin.findMapperPropertyNames(
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID));
+    }
+
+    private boolean offersOrganizationMapper() throws Exception {
+        return admin.offersMapperType(realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID);
     }
 
     @Test

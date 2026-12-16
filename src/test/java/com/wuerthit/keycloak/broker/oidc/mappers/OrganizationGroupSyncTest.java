@@ -76,15 +76,50 @@ class OrganizationGroupSyncTest {
      */
     @Test
     void theFormGoesFromTheClaimToTheOrganization() {
+        // Outside a form request there is no organization to list, so the notice comes last.
         assertEquals(
-                List.of(GROUP_CLAIM, PREFIX, ORGANIZATION),
+                List.of(
+                        GROUP_CLAIM,
+                        PREFIX,
+                        OrganizationGroupOIDCMapper.ORGANIZATION_NOTICE_PROPERTY),
                 names(new OrganizationGroupOIDCMapper().getConfigProperties()));
 
         ProviderConfigProperty organization =
                 OrganizationGroupOIDCMapper.organizationProperty(List.of("acme", "beta"));
+        assertEquals(ORGANIZATION, organization.getName());
         assertEquals(ProviderConfigProperty.LIST_TYPE, organization.getType());
         assertEquals(List.of("acme", "beta"), organization.getOptions());
         assertNull(organization.getDefaultValue());
+        assertEquals(OrganizationGroupOIDCMapper.ORGANIZATION_HELP, organization.getHelpText());
+    }
+
+    /** With no organization to list, a notice with no input replaces the dropdown. */
+    @Test
+    void anEmptyDropdownBecomesANotice() {
+        ProviderConfigProperty notice = OrganizationGroupOIDCMapper.organizationProperty(List.of());
+        assertEquals(OrganizationGroupOIDCMapper.ORGANIZATION_NOTICE_PROPERTY, notice.getName());
+        assertEquals(ProviderConfigProperty.URL_TYPE, notice.getType());
+        assertEquals(OrganizationGroupOIDCMapper.NO_ORGANIZATION_HELP, notice.getHelpText());
+    }
+
+    /** Outside a mapper form request, the type stays compatible, as before. */
+    @Test
+    void outsideTheFormTheTypeKeepsItsCompatibleProviders() {
+        assertEquals(
+                List.of(AbstractGroupClaimMapper.COMPATIBLE_PROVIDERS),
+                List.of(new OrganizationGroupOIDCMapper().getCompatibleProviders()));
+    }
+
+    @ParameterizedTest(name = "{0} is a form request of {1}")
+    @CsvSource({
+        "admin/realms/test/identity-provider/instances/corp/mapper-types, corp",
+        "/admin/realms/test/identity-provider/instances/corp/mapper-types/, corp",
+        "admin/realms/test/identity-provider/instances/corp/mappers, ",
+        "admin/realms/test/identity-provider/instances/corp, ",
+        "admin/serverinfo, ",
+    })
+    void theFormIdentityProviderComesFromTheMapperTypesPath(String path, String expected) {
+        assertEquals(expected, OrganizationGroupOIDCMapper.formIdentityProviderAlias(path));
     }
 
     /** Two mappers on one identity provider and organization can undo each other's removals. */

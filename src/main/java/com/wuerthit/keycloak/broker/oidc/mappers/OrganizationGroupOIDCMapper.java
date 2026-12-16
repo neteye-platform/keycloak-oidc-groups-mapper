@@ -2,13 +2,17 @@ package com.wuerthit.keycloak.broker.oidc.mappers;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
 import org.keycloak.models.GroupModel;
 import org.keycloak.models.IdentityProviderMapperModel;
+import org.keycloak.models.IdentityProviderModel;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.models.KeycloakUriInfo;
 import org.keycloak.models.OrganizationModel;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -42,49 +46,134 @@ public class OrganizationGroupOIDCMapper extends AbstractGroupClaimMapper {
     }
 
     /**
-     * Built on every call, because the organization dropdown lists the organizations of the realm
-     * being edited.
-     *
-     * <p>The admin console reads the mapper form from the realm-scoped {@code mapper-types}
-     * endpoint of the identity provider, which calls this method on each request with the edited
-     * realm in the session context. Any other caller, with no realm at hand, gets an empty
-     * dropdown.
+     * The admin console builds the "Add mapper" list and the mapper form from the {@code
+     * mapper-types} endpoint of one identity provider. This pattern finds that identity provider in
+     * the request path.
+     */
+    private static final Pattern MAPPER_TYPES_PATH =
+            Pattern.compile("(?:.*/)?identity-provider/instances/([^/]+)/mapper-types/?");
+
+    private static final String[] NO_PROVIDERS = {};
+
+    /**
+     * In the "Add mapper" list of an identity provider, this mapper type shows only where it can
+     * work: organizations are enabled and the identity provider is linked to one. It also shows
+     * when the identity provider already has a mapper of this type, because the admin console
+     * cannot open a mapper whose type is missing from the list. Any other caller gets the
+     * compatible providers as usual.
+     */
+    @Override
+    public String[] getCompatibleProviders() {
+        KeycloakSession session = KeycloakSessionUtil.getKeycloakSession();
+        IdentityProviderModel idp = formIdentityProvider(session);
+        if (idp == null
+                || hasMapperOfThisType(session, idp)
+                || !linkedOrganizationAliases(session, idp).isEmpty()) {
+            return super.getCompatibleProviders();
+        }
+        return NO_PROVIDERS;
+    }
+
+    /**
+     * Built on every call, because the organization dropdown lists the organizations linked to the
+     * identity provider of the form. Any other caller gets an empty dropdown.
      */
     @Override
     public List<ProviderConfigProperty> getConfigProperties() {
+        KeycloakSession session = KeycloakSessionUtil.getKeycloakSession();
+        IdentityProviderModel idp = formIdentityProvider(session);
         return List.of(
                 CLAIM_PROPERTY,
                 CLAIM_GROUP_PREFIX_PROPERTY,
                 organizationProperty(
-                        organizationAliases(KeycloakSessionUtil.getKeycloakSession())));
+                        idp == null ? List.of() : linkedOrganizationAliases(session, idp)));
     }
 
+    static final String ORGANIZATION_HELP =
+            "The organization where the groups are created, at its top level. The list shows the organizations linked to this identity provider. A user who is not a member yet is added to it, with the membership type of the link.";
+
+    static final String NO_ORGANIZATION_HELP =
+            "No organization is linked to this identity provider, or organizations are disabled. A mapper saved now does nothing.";
+
+    /** The name of the notice that replaces an empty dropdown. The form never saves it. */
+    static final String ORGANIZATION_NOTICE_PROPERTY = "organization_notice";
+
+    /**
+     * The organization dropdown, or a notice when there is no organization to list. The list is
+     * empty only when the type stays offered for an existing mapper, after the organizations were
+     * disabled or the links removed.
+     *
+     * <p>The admin console has no read-only text field. A {@code Url} field shows its label and
+     * help text with no input, and so saves nothing. With no value, its link points to the current
+     * page, and the saved organization of an existing mapper stays untouched.
+     */
     static ProviderConfigProperty organizationProperty(List<String> aliases) {
         ProviderConfigProperty property = new ProviderConfigProperty();
-        property.setName(GroupOIDCMapperConstant.ORGANIZATION_PROPERTY);
         property.setLabel("Organization");
+        if (aliases.isEmpty()) {
+            property.setName(ORGANIZATION_NOTICE_PROPERTY);
+            property.setType(ProviderConfigProperty.URL_TYPE);
+            property.setHelpText(NO_ORGANIZATION_HELP);
+            return property;
+        }
+        property.setName(GroupOIDCMapperConstant.ORGANIZATION_PROPERTY);
         property.setType(ProviderConfigProperty.LIST_TYPE);
         property.setOptions(aliases);
         property.setRequired(true);
-        property.setHelpText(
-                "The organization where the groups are created, at its top level. The identity provider must be linked to it. A user who is not a member yet is added to it, with the membership type of the link. If the list is empty, create an organization first, then reload the page.");
+        property.setHelpText(ORGANIZATION_HELP);
         return property;
     }
 
-    /** The aliases of the organizations in the realm of the session context, sorted. */
-    static List<String> organizationAliases(KeycloakSession session) {
+    /** The identity provider in the path of a {@code mapper-types} request, or null. */
+    static String formIdentityProviderAlias(String path) {
+        if (path == null) {
+            return null;
+        }
+        Matcher matcher = MAPPER_TYPES_PATH.matcher(path);
+        return matcher.matches() ? matcher.group(1) : null;
+    }
+
+    /**
+     * The identity provider whose mapper types the current request lists, or null when the request
+     * is not a {@code mapper-types} request of the admin API.
+     */
+    private static IdentityProviderModel formIdentityProvider(KeycloakSession session) {
         if (session == null
                 || session.getContext() == null
                 || session.getContext().getRealm() == null) {
-            return List.of();
+            return null;
         }
 
+        try {
+            KeycloakUriInfo uri = session.getContext().getUri();
+            String alias = formIdentityProviderAlias(uri == null ? null : uri.getPath());
+            return alias == null ? null : session.identityProviders().getByAlias(alias);
+        } catch (RuntimeException e) {
+            // Outside an HTTP request there is no path to read.
+            LOG.debugf(e, "Could not read the identity provider of the mapper form");
+            return null;
+        }
+    }
+
+    private static boolean hasMapperOfThisType(KeycloakSession session, IdentityProviderModel idp) {
+        return session.identityProviders()
+                .getMappersByAliasStream(idp.getAlias())
+                .anyMatch(mapper -> PROVIDER_ID.equals(mapper.getIdentityProviderMapper()));
+    }
+
+    /**
+     * The aliases of the organizations linked to {@code idp}, sorted. Empty when organizations are
+     * disabled in the realm.
+     */
+    private static List<String> linkedOrganizationAliases(
+            KeycloakSession session, IdentityProviderModel idp) {
         try {
             OrganizationProvider provider = session.getProvider(OrganizationProvider.class);
             if (provider == null || !provider.isEnabled()) {
                 return List.of();
             }
             return provider.getAllStream()
+                    .filter(organization -> idp.isLinkedToOrganization(organization.getId()))
                     .map(OrganizationModel::getAlias)
                     .filter(Objects::nonNull)
                     .sorted()

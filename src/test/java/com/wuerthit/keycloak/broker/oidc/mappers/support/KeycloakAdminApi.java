@@ -260,14 +260,19 @@ public class KeycloakAdminApi {
 
     /** Turns on the organizations feature of the realm. */
     public void enableOrganizations(String realm) throws IOException, InterruptedException {
+        setOrganizationsEnabled(realm, true);
+    }
+
+    public void setOrganizationsEnabled(String realm, boolean enabled)
+            throws IOException, InterruptedException {
         HttpResponse<String> response =
                 send(
                         "PUT",
                         "/admin/realms/" + realm,
-                        Map.of("realm", realm, "organizationsEnabled", true));
+                        Map.of("realm", realm, "organizationsEnabled", enabled));
         if (response.statusCode() / 100 != 2) {
             throw new IOException(
-                    "Enabling organizations failed: "
+                    "Setting organizationsEnabled failed: "
                             + response.statusCode()
                             + " "
                             + response.body());
@@ -401,15 +406,25 @@ public class KeycloakAdminApi {
         return names;
     }
 
+    /** Whether the "Add mapper" list of the identity provider offers {@code mapperType}. */
+    public boolean offersMapperType(String realm, String idpAlias, String mapperType)
+            throws IOException, InterruptedException {
+        return mapperTypes(realm, idpAlias).has(mapperType);
+    }
+
     private JsonNode mapperTypeProperties(String realm, String idpAlias, String mapperType)
             throws IOException, InterruptedException {
-        return get("/admin/realms/"
+        return mapperTypes(realm, idpAlias).get(mapperType).get("properties");
+    }
+
+    private JsonNode mapperTypes(String realm, String idpAlias)
+            throws IOException, InterruptedException {
+        return get(
+                "/admin/realms/"
                         + realm
                         + "/identity-provider/instances/"
                         + idpAlias
-                        + "/mapper-types")
-                .get(mapperType)
-                .get("properties");
+                        + "/mapper-types");
     }
 
     /** Puts the user in a group by path, used to set up state a login should not touch. */
