@@ -67,7 +67,7 @@ repos:
       - id: shellcheck
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 9026c9127e153371d7a78dfcb0c45ae2046a3d10 # frozen: v0.17.6
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4 # frozen: v0.17.7
     hooks:
       - id: ruff-check
         args:
@@ -75,7 +75,7 @@ repos:
       - id: ruff-format
 
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: a4082238db3c89d91d857df2399780762c2cdf73 # frozen: 0.13.13
+    rev: 476a628139b2651022d163f7f4600debc9d9ad5c # frozen: 0.13.16
     hooks:
       - id: uv-lock
 
@@ -95,7 +95,7 @@ repos:
       - id: markdownlint-cli2
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 8cb699d406b1dde1fb2259f22635196c4f069aec # frozen: 45.25.3
+    rev: 5f2bfca163897ea09f43d9ac234177565611b398 # frozen: 45.38.0
     hooks:
       - id: renovate-config-validator
         args: [--strict]
