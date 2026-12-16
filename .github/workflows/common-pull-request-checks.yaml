@@ -9,5 +9,5 @@ permissions: write-all
 
 jobs:
   common-pull-request-checks:
-    uses: neteye-platform/repo-commons/.github/workflows/common-pull-request-checks.yaml@4b2f38584433ee4a456ee8e34f2eb4e65b9ec98b # main
+    uses: neteye-platform/repo-commons/.github/workflows/common-pull-request-checks.yaml@2fd20e743c65b92610fa0ef140eb92d4d5ca59e0 # main
     secrets: inherit
