@@ -1,6 +1,7 @@
 package com.wuerthit.keycloak.broker.oidc.mappers;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,6 +143,44 @@ class GroupOIDCMapperIT {
         admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
     }
 
+    /**
+     * Builds an isolated realm with organizations enabled, and an organization linked to the
+     * identity provider. The mapper sends the groups to that organization.
+     *
+     * <p>The link keeps Keycloak's default automatic membership, so the first login makes the user
+     * a member of the organization.
+     *
+     * @param claimGroupPrefix the {@code claim_group_prefix} config, or {@code null} to leave it
+     *     unset so the mapper falls back to the organization alias
+     * @return the id of the organization
+     */
+    private String givenOrganizationRealm(
+            TestInfo testInfo,
+            Object groupsClaim,
+            String organizationAlias,
+            String claimGroupPrefix)
+            throws Exception {
+        realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
+
+        idp.registerClient(realm, USERNAME, groupsClaim);
+        admin.createRealm(realm);
+        admin.enableOrganizations(realm);
+        admin.createIdentityProvider(realm, IDP_ALIAS, realm, idp.baseUrl());
+        String organizationId = admin.createOrganization(realm, organizationAlias);
+        admin.linkIdentityProvider(realm, organizationId, IDP_ALIAS);
+
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "groups", "groups", organizationAlias, claimGroupPrefix);
+        admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
+        return organizationId;
+    }
+
+    private List<String> userOrganizationGroupNames(String organizationId) throws Exception {
+        List<String> names = admin.findOrganizationGroupNames(realm, organizationId, USERNAME);
+        names.sort(String::compareTo);
+        return names;
+    }
+
     private void whenUserLogsIn() throws Exception {
         login.login(realm, "test-client", IDP_ALIAS);
     }
@@ -213,5 +252,136 @@ class GroupOIDCMapperIT {
 
         assertIterableEquals(
                 List.of("/manually-assigned", "/parent-group/group2"), userGroupPaths());
+    }
+
+    /** The realm mapper keeps the form it had before the organization mapper existed. */
+    @Test
+    @DisplayName("Each mapper type shows its own form")
+    void eachMapperTypeShowsItsOwnForm(TestInfo testInfo) throws Exception {
+        givenOrganizationRealm(testInfo, List.of(), "acme", null);
+
+        assertIterableEquals(
+                List.of("group_claim", "override_group_path"),
+                admin.findMapperPropertyNames(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
+        assertIterableEquals(
+                List.of("group_claim", "claim_group_prefix", "organization"),
+                admin.findMapperPropertyNames(
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID));
+    }
+
+    /**
+     * The "Add mapper" list of an identity provider offers the organization mapper only where it
+     * can work, and its dropdown lists only the organizations linked to that identity provider. The
+     * list is read from the same endpoint the admin console uses.
+     */
+    @Test
+    @DisplayName("The organization mapper follows the organization links of the identity provider")
+    void theOrganizationMapperFollowsTheLinksOfTheIdentityProvider(TestInfo testInfo)
+            throws Exception {
+        realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
+        admin.createRealm(realm);
+        admin.createIdentityProvider(realm, IDP_ALIAS, realm, idp.baseUrl());
+        admin.createIdentityProvider(realm, "other-idp", realm, idp.baseUrl());
+
+        // Organizations are disabled: only the realm mapper is offered.
+        assertTrue(admin.offersMapperType(realm, IDP_ALIAS, GroupOIDCMapper.PROVIDER_ID));
+        assertFalse(offersOrganizationMapper());
+
+        // Enabled, but no organization is linked to the identity provider yet.
+        admin.enableOrganizations(realm);
+        String acmeId = admin.createOrganization(realm, "acme");
+        assertFalse(offersOrganizationMapper());
+
+        admin.linkIdentityProvider(realm, acmeId, IDP_ALIAS);
+        admin.linkIdentityProvider(realm, admin.createOrganization(realm, "beta"), IDP_ALIAS);
+        admin.linkIdentityProvider(realm, admin.createOrganization(realm, "gamma"), "other-idp");
+        assertIterableEquals(
+                List.of("acme", "beta"),
+                admin.findMapperPropertyOptions(
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID, "organization"));
+
+        // A mapper of the type keeps it offered, so the admin console can still open the mapper.
+        admin.createOrganizationGroupMapper(realm, IDP_ALIAS, "groups", "groups", "acme", null);
+        admin.setOrganizationsEnabled(realm, false);
+        assertTrue(offersOrganizationMapper());
+        // With no organization to list, a notice replaces the dropdown.
+        assertIterableEquals(
+                List.of("group_claim", "claim_group_prefix", "organization_notice"),
+                admin.findMapperPropertyNames(
+                        realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID));
+    }
+
+    private boolean offersOrganizationMapper() throws Exception {
+        return admin.offersMapperType(realm, IDP_ALIAS, OrganizationGroupOIDCMapper.PROVIDER_ID);
+    }
+
+    @Test
+    @DisplayName("A user whom Keycloak did not add to the organization is added by the mapper")
+    void aNonMemberIsAddedToTheOrganization(TestInfo testInfo) throws Exception {
+        // With automatic membership off, Keycloak's first broker login does not add the user, as
+        // also happens when the organization domains do not match the user's email.
+        String organizationId =
+                givenOrganizationRealm(testInfo, List.of("acme/admins"), "acme", null);
+        admin.setAutoMembership(realm, organizationId, IDP_ALIAS, false);
+
+        whenUserLogsIn();
+
+        assertIterableEquals(List.of("admins"), userOrganizationGroupNames(organizationId));
+    }
+
+    /**
+     * The use case the organization group mapper exists for: one identity provider serves several
+     * organizations, with one mapper per organization. The claim group prefix sends each value to
+     * its own organization, and each mapper only re-syncs the groups it marked: a group with the
+     * same name in the other organization, and a group an administrator assigned, survive. A group
+     * an administrator created in advance is joined from the claim, and left once it is no longer
+     * claimed.
+     */
+    @Test
+    @DisplayName("Mappers for several organizations each take the claim values under their prefix")
+    void severalOrganizationsEachTakeTheirOwnClaimValues(TestInfo testInfo) throws Exception {
+        realm = testInfo.getTestMethod().orElseThrow().getName().toLowerCase(Locale.ROOT);
+        idp.registerClient(
+                realm,
+                USERNAME,
+                List.of(
+                        "/acme/admins",
+                        "acme/billing",
+                        "beta/admins",
+                        "beta/eu/devs",
+                        "gamma/admins",
+                        "plain"));
+        admin.createRealm(realm);
+        admin.enableOrganizations(realm);
+        admin.createIdentityProvider(realm, IDP_ALIAS, realm, idp.baseUrl());
+        String acmeId = admin.createOrganization(realm, "acme");
+        String betaId = admin.createOrganization(realm, "beta-org");
+        admin.linkIdentityProvider(realm, acmeId, IDP_ALIAS);
+        admin.linkIdentityProvider(realm, betaId, IDP_ALIAS);
+        admin.createOrganizationGroup(realm, acmeId, "billing");
+        // One mapper falls back to the organization alias, the other names its prefix, because the
+        // claim calls that organization "beta" while its alias is "beta-org".
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "acme-groups", "groups", "acme", null);
+        admin.createOrganizationGroupMapper(
+                realm, IDP_ALIAS, "beta-groups", "groups", "beta-org", "beta");
+        admin.createPublicClient(realm, "test-client", BrokeredLogin.REDIRECT_URI);
+
+        whenUserLogsIn();
+
+        assertIterableEquals(List.of("admins", "billing"), userOrganizationGroupNames(acmeId));
+        assertIterableEquals(List.of("admins", "eu-devs"), userOrganizationGroupNames(betaId));
+        assertEquals(List.of(), userGroupPaths());
+
+        // A membership no mapper manages, plus a change upstream: the user leaves admins and
+        // billing in acme.
+        admin.joinOrganizationGroup(realm, acmeId, USERNAME, "manually-assigned");
+        idp.registerClient(realm, USERNAME, List.of("acme/devs", "beta/admins", "beta/eu/devs"));
+
+        whenUserLogsIn();
+
+        assertIterableEquals(
+                List.of("devs", "manually-assigned"), userOrganizationGroupNames(acmeId));
+        assertIterableEquals(List.of("admins", "eu-devs"), userOrganizationGroupNames(betaId));
     }
 }
