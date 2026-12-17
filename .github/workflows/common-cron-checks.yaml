@@ -8,5 +8,5 @@ permissions: write-all
 
 jobs:
   common-cron-checks:
-    uses: neteye-platform/repo-commons/.github/workflows/common-cron-checks.yaml@2fd20e743c65b92610fa0ef140eb92d4d5ca59e0 # main
+    uses: neteye-platform/repo-commons/.github/workflows/common-cron-checks.yaml@1de0740745498f496ccd6f49518d70b27681b29a # main
     secrets: inherit
